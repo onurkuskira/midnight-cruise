@@ -1,0 +1,25 @@
+{
+  "name": "midnight-cruise",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Chill multiplayer night driving & social hangout browser game",
+  "scripts": {
+    "build": "tsc --noEmit && node scripts/build_bundle.mjs",
+    "dev": "npm run build && node --watch server/index.ts",
+    "start": "npm run build && node server/index.ts",
+    "share": "node scripts/share_tunnel.mjs"
+  },
+  "dependencies": {
+    "three": "^0.174.0",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.0",
+    "@types/three": "^0.174.0",
+    "@types/ws": "^8.18.0",
+    "concurrently": "^9.1.2",
+    "esbuild-wasm": "^0.28.2",
+    "typescript": "^5.8.2"
+  }
+}

@@ -1,0 +1,79 @@
+import * as THREE from 'three';
+
+/**
+ * Kokpit içi gece aydınlatmasını ve malzeme dengesini yöneten bağımsız modül.
+ * - Tüm kabin içi malzemelerde `fog = false` uygulayarak dış sisin kokpiti soluklaştırmasını engeller.
+ * - Aktif Spotify albüm kapağından beslenen yumuşak kabin ambiyans ışığı (consoleAccent + footwell).
+ * - Hem yerleşik kokpit hem Blender .glb modelleri için ortak çalışır.
+ */
+export class CockpitLighting {
+  private consoleAccentLight: THREE.PointLight | null = null;
+  private wheelRimLight: THREE.PointLight | null = null;
+  private readonly targetAccentColor = new THREE.Color(0xa855f7);
+  private readonly currentAccentColor = new THREE.Color(0xd8b4fe);
+
+  /**
+   * Kabin içi sıcak ve loş gece aydınlatmasını araca bağlar.
+   */
+  attachCabinLights(root: THREE.Group, driverX: number): void {
+    // 1. Yumuşak sıcak tavan kabin ışığı (deri ve ahşap dokuyu dengeli aydınlatır)
+    const domeFill = new THREE.PointLight(0xffe0bd, 0.78, 3.8, 1.5);
+    domeFill.position.set(0, 1.46, 0.16);
+    root.add(domeFill);
+
+    // 2. Orta konsol & Spotify albüm kapağından beslenen hafif dinamik ambiyans ışığı
+    const consoleAccent = new THREE.PointLight(0xc084fc, 0.36, 1.9, 1.75);
+    consoleAccent.position.set(0.0, 0.96, -0.14);
+    root.add(consoleAccent);
+    this.consoleAccentLight = consoleAccent;
+
+    // 3. Sürücü direksiyon simidi üstüne ince ambiyans vurgusu
+    const wheelRimLight = new THREE.PointLight(0xa78bfa, 0.18, 0.95, 1.95);
+    wheelRimLight.position.set(driverX, 1.06, -0.22);
+    root.add(wheelRimLight);
+    this.wheelRimLight = wheelRimLight;
+  }
+
+  /**
+   * Aktif Spotify parçasının albüm rengini kabin içi ince ambiyans ışığına yumuşakça aktarır.
+   */
+  updateAmbientAccent(dt: number, albumHex: number): void {
+    if (!this.consoleAccentLight) return;
+    this.targetAccentColor.setHex(albumHex);
+    // Sıcak kabin ışığıyla dengelenmesi için hafif yumuşatılmış ton
+    this.currentAccentColor.lerp(this.targetAccentColor, Math.min(1, dt * 2.5));
+    this.consoleAccentLight.color.copy(this.currentAccentColor);
+    if (this.wheelRimLight) {
+      this.wheelRimLight.color.copy(this.currentAccentColor).lerp(new THREE.Color(0x93c5fd), 0.4);
+    }
+  }
+
+  /**
+   * Bir kokpit hiyerarşisindeki (yerleşik veya Blender .glb) tüm malzemeleri
+   * sis-bağımsız (`fog = false`) ve geceye uyumlu yansıma dengesine çeker.
+   */
+  calibrateInteriorMaterials(target: THREE.Object3D): void {
+    target.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+
+      for (const mat of mats) {
+        if (!mat) continue;
+        if ('fog' in mat) {
+          (mat as THREE.MeshStandardMaterial).fog = false;
+        }
+
+        if (mat instanceof THREE.MeshStandardMaterial) {
+          if (mat.metalness > 0.75) {
+            mat.envMapIntensity = 0.85;
+          } else if (mat.roughness < 0.4) {
+            mat.envMapIntensity = 0.55;
+          } else {
+            mat.envMapIntensity = 0.42;
+          }
+          mat.needsUpdate = true;
+        }
+      }
+    });
+  }
+}

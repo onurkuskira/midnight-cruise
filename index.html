@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Chill Drive — Cabrio Yolculuk</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game-canvas"></canvas>
+      <div id="sun-glare-overlay" aria-hidden="true"></div>
+      <div id="sunglasses-overlay" aria-hidden="true">
+        <svg class="sunglasses-frame-svg" viewBox="0 0 1600 900" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id="sgLensGrad" x1="0" y1="0" x2="0.1" y2="1">
+              <stop offset="0%" stop-color="#17110c" stop-opacity="0.58" />
+              <stop offset="55%" stop-color="#1c150f" stop-opacity="0.42" />
+              <stop offset="100%" stop-color="#0f0c0a" stop-opacity="0.30" />
+            </linearGradient>
+            <linearGradient id="sgGlint" x1="0" y1="0" x2="0.9" y2="0.85">
+              <stop offset="0%" stop-color="#ffffff" stop-opacity="0.13" />
+              <stop offset="28%" stop-color="#ffffff" stop-opacity="0.02" />
+              <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+            </linearGradient>
+            <linearGradient id="sgFrameRim" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#221914" />
+              <stop offset="50%" stop-color="#0c0908" />
+              <stop offset="100%" stop-color="#1f1712" />
+            </linearGradient>
+          </defs>
+
+          <!-- Stereoskopik gerçekçi gözlük camı (yolun ortasını kapatmadan tam görüş, köşe kenarları açık!) -->
+          <path
+            d="M 74 74 C 240 24, 620 26, 760 76 Q 800 92, 840 76 C 980 26, 1360 24, 1526 74 C 1564 88, 1574 134, 1560 220 L 1524 624 C 1500 788, 1340 854, 1080 856 C 915 856, 836 818, 800 784 C 764 818, 685 856, 520 856 C 260 854, 100 788, 76 624 L 40 220 C 26 134, 36 88, 74 74 Z"
+            fill="url(#sgLensGrad)"
+          />
+          <path
+            d="M 74 74 C 240 24, 620 26, 760 76 Q 800 92, 840 76 C 980 26, 1360 24, 1526 74 C 1564 88, 1574 134, 1560 220 L 1524 624 C 1500 788, 1340 854, 1080 856 C 915 856, 836 818, 800 784 C 764 818, 685 856, 520 856 C 260 854, 100 788, 76 624 L 40 220 C 26 134, 36 88, 74 74 Z"
+            fill="url(#sgGlint)"
+          />
+
+          <!-- Zarif kavisli dış gözlük çerçevesi (üst kaş kıvrımı, alt kemik kenar ve burun çentiği) -->
+          <path
+            d="M 74 74 C 240 24, 620 26, 760 76 Q 800 92, 840 76 C 980 26, 1360 24, 1526 74 C 1564 88, 1574 134, 1560 220 L 1524 624 C 1500 788, 1340 854, 1080 856 C 915 856, 836 818, 800 784 C 764 818, 685 856, 520 856 C 260 854, 100 788, 76 624 L 40 220 C 26 134, 36 88, 74 74 Z"
+            fill="none"
+            stroke="url(#sgFrameRim)"
+            stroke-width="26"
+            stroke-linejoin="round"
+          />
+
+          <!-- İnce altın üst köprü vurgusu + yan sap bağlantıları -->
+          <path d="M 738 66 Q 800 54 862 66" fill="none" stroke="#c8a86b" stroke-width="7" stroke-linecap="round" opacity="0.88" />
+          <path d="M 0 112 L 48 122" stroke="#110e0c" stroke-width="28" stroke-linecap="round" />
+          <path d="M 1600 112 L 1552 122" stroke="#110e0c" stroke-width="28" stroke-linecap="round" />
+        </svg>
+      </div>
+      <div id="lobby-root"></div>
+      <div id="hud-root"></div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
