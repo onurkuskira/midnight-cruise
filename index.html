@@ -11,83 +11,49 @@
       <canvas id="game-canvas"></canvas>
       <div id="sun-glare-overlay" aria-hidden="true"></div>
       <div id="sunglasses-overlay" aria-hidden="true">
+        <!--
+          GTA V / Gerçek Binoküler Görüş Prensibi (Ekranın %95'i %100 engelsiz!):
+          İki göz tek geniş panoramik görüntüye kaynaşır — ekran ortasını bölen dev çerçeve/burun köprüsü YOK!
+          Yalnızca Ray-Ban G-15 polarize optik gradyan, üst kenarda flu altın pilot kaş çizgisi ipucu ve hafif anti-refle yansıma.
+        -->
+        <div class="aviator-optical-tint"></div>
+        <div class="aviator-polar-sheen"></div>
         <svg class="sunglasses-frame-svg" viewBox="0 0 1600 900" preserveAspectRatio="none">
           <defs>
-            <!-- İkonik Ray-Ban RB3025 G-15 Pilot Polarize Lens Gradyanı (üstte güneş kırıcı füme-zümrüt, altta berrak gece görüşü!) -->
-            <linearGradient id="aviatorLensGrad" x1="0" y1="0" x2="0.06" y2="1">
-              <stop offset="0%" stop-color="#0d1b15" stop-opacity="0.54" />
-              <stop offset="32%" stop-color="#14231b" stop-opacity="0.34" />
-              <stop offset="68%" stop-color="#1a221c" stop-opacity="0.18" />
-              <stop offset="100%" stop-color="#121614" stop-opacity="0.08" />
+            <linearGradient id="aviatorEdgeGold" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stop-color="#c99f52" stop-opacity="0.35" />
+              <stop offset="22%" stop-color="#f7e2a8" stop-opacity="0.48" />
+              <stop offset="50%" stop-color="#fff0c2" stop-opacity="0.52" />
+              <stop offset="78%" stop-color="#f7e2a8" stop-opacity="0.48" />
+              <stop offset="100%" stop-color="#c99f52" stop-opacity="0.35" />
             </linearGradient>
-            <!-- Sıcak anti-refle altın-amber ince polarize yansıma -->
-            <linearGradient id="aviatorSheen" x1="0" y1="0" x2="0.88" y2="0.72">
-              <stop offset="0%" stop-color="#ffe7b3" stop-opacity="0.16" />
-              <stop offset="22%" stop-color="#9ef0c9" stop-opacity="0.05" />
-              <stop offset="52%" stop-color="#ffffff" stop-opacity="0.0" />
-              <stop offset="100%" stop-color="#f5d08a" stop-opacity="0.04" />
-            </linearGradient>
-            <!-- 18K fırçalanmış altın metal pilot çerçeve -->
-            <linearGradient id="aviatorGoldRim" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stop-color="#f7e2a8" />
-              <stop offset="28%" stop-color="#c99f52" />
-              <stop offset="56%" stop-color="#fff0c2" />
-              <stop offset="82%" stop-color="#9a7230" />
-              <stop offset="100%" stop-color="#e5c273" />
-            </linearGradient>
-            <!-- Çerçeve dışı hafif optik kenar vinyeti -->
-            <radialGradient id="aviatorVignette" cx="50%" cy="48%" r="62%">
-              <stop offset="72%" stop-color="#000000" stop-opacity="0" />
-              <stop offset="100%" stop-color="#070a09" stop-opacity="0.38" />
+            <radialGradient id="aviatorEdgeVignette" cx="50%" cy="52%" r="66%">
+              <stop offset="68%" stop-color="#040806" stop-opacity="0" />
+              <stop offset="90%" stop-color="#07100c" stop-opacity="0.20" />
+              <stop offset="100%" stop-color="#040806" stop-opacity="0.42" />
             </radialGradient>
           </defs>
 
-          <!-- Hafif dış kenar derinlik vinyeti -->
-          <rect x="0" y="0" width="1600" height="900" fill="url(#aviatorVignette)" />
+          <!-- Dış çevre derinlik vinyeti (orta görüş alanı tamamen berrak) -->
+          <rect x="0" y="0" width="1600" height="900" fill="url(#aviatorEdgeVignette)" />
 
-          <!-- SOL PILOT (AVIATOR) DAMLA LENSİ -->
+          <!-- Çok hafif, göz yakınlığından dolayı flu üst altın pilot çerçeve kenarı (ekranın sadece en üst %2.5'i) -->
           <path
-            d="M 118 82 C 260 50, 560 56, 712 108 C 756 124, 766 196, 746 332 C 718 524, 622 768, 434 832 C 232 886, 86 734, 54 452 C 32 252, 48 100, 118 82 Z"
-            fill="url(#aviatorLensGrad)"
-          />
-          <path
-            d="M 118 82 C 260 50, 560 56, 712 108 C 756 124, 766 196, 746 332 C 718 524, 622 768, 434 832 C 232 886, 86 734, 54 452 C 32 252, 48 100, 118 82 Z"
-            fill="url(#aviatorSheen)"
-          />
-          <path
-            d="M 118 82 C 260 50, 560 56, 712 108 C 756 124, 766 196, 746 332 C 718 524, 622 768, 434 832 C 232 886, 86 734, 54 452 C 32 252, 48 100, 118 82 Z"
+            d="M 0 18 Q 360 2, 742 10 Q 800 14, 858 10 Q 1240 2, 1600 18"
             fill="none"
-            stroke="url(#aviatorGoldRim)"
-            stroke-width="10"
-            stroke-linejoin="round"
+            stroke="url(#aviatorEdgeGold)"
+            stroke-width="4.5"
+            stroke-linecap="round"
           />
-
-          <!-- SAĞ PILOT (AVIATOR) DAMLA LENSİ -->
+          <!-- Çok zarif, flu üst köprü ipucu (yalnızca gökyüzü sınırında, yola/aynaya asla inmez) -->
           <path
-            d="M 1482 82 C 1340 50, 1040 56, 888 108 C 844 124, 834 196, 854 332 C 882 524, 978 768, 1166 832 C 1368 886, 1514 734, 1546 452 C 1568 252, 1552 100, 1482 82 Z"
-            fill="url(#aviatorLensGrad)"
-          />
-          <path
-            d="M 1482 82 C 1340 50, 1040 56, 888 108 C 844 124, 834 196, 854 332 C 882 524, 978 768, 1166 832 C 1368 886, 1514 734, 1546 452 C 1568 252, 1552 100, 1482 82 Z"
-            fill="url(#aviatorSheen)"
-          />
-          <path
-            d="M 1482 82 C 1340 50, 1040 56, 888 108 C 844 124, 834 196, 854 332 C 882 524, 978 768, 1166 832 C 1368 886, 1514 734, 1546 452 C 1568 252, 1552 100, 1482 82 Z"
+            d="M 728 2 Q 800 22, 872 2"
             fill="none"
-            stroke="url(#aviatorGoldRim)"
-            stroke-width="10"
-            stroke-linejoin="round"
+            stroke="url(#aviatorEdgeGold)"
+            stroke-width="3.2"
+            stroke-linecap="round"
+            opacity="0.55"
           />
-
-          <!-- İKONİK ÇİFT ALTIN KÖPRÜ (Üst düz pilot bar + kavisli alt burun köprüsü) -->
-          <path d="M 622 86 Q 800 72 978 86" fill="none" stroke="url(#aviatorGoldRim)" stroke-width="9" stroke-linecap="round" />
-          <path d="M 738 148 Q 800 124 862 148" fill="none" stroke="url(#aviatorGoldRim)" stroke-width="8" stroke-linecap="round" />
-
-          <!-- Zarif yarı-şeffaf burun pedleri & ince altın sap bağlantıları -->
-          <ellipse cx="754" cy="214" rx="11" ry="26" transform="rotate(-10 754 214)" fill="#f8f2e4" fill-opacity="0.22" stroke="url(#aviatorGoldRim)" stroke-width="2" />
-          <ellipse cx="846" cy="214" rx="11" ry="26" transform="rotate(10 846 214)" fill="#f8f2e4" fill-opacity="0.22" stroke="url(#aviatorGoldRim)" stroke-width="2" />
-          <path d="M 0 124 L 62 134" stroke="url(#aviatorGoldRim)" stroke-width="11" stroke-linecap="round" />
-          <path d="M 1600 124 L 1538 134" stroke="url(#aviatorGoldRim)" stroke-width="11" stroke-linecap="round" />
         </svg>
       </div>
       <div id="lobby-root"></div>

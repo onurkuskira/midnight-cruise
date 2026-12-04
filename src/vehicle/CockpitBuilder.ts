@@ -455,9 +455,9 @@ export class CockpitBuilder {
     liveMusic: RoomMusicState | null = null,
     serverNowMs = Date.now(),
   ): void {
-    // Direksiyon dönüşü — ağırlıklı hidrolik sönümleme ile ani sıçramasız akıcı simit hareketi
-    const targetWheelRot = -telemetry.steeringAngle * 1.38;
-    this.wheelRotSmoothed += (targetWheelRot - this.wheelRotSmoothed) * (1 - Math.exp(-9.5 * dt));
+    // Direksiyon dönüşü — klavye tepkisine birebir eşlik eden akıcı ve gecikmesiz simit hareketi
+    const targetWheelRot = -telemetry.steeringAngle * 1.48;
+    this.wheelRotSmoothed += (targetWheelRot - this.wheelRotSmoothed) * (1 - Math.exp(-15.5 * dt));
     this.steeringWheel.rotation.z = this.wheelRotSmoothed;
     if (this.steeringWheelNode) {
       this.steeringWheelNode.rotation.z = this.wheelRotSmoothed;

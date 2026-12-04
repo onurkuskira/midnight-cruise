@@ -367,24 +367,33 @@ export class VehicleController {
       desiredSteer = Math.max(-0.85, Math.min(0.85, -yawErr * 2.4));
     }
 
-    // Ağırbaşlı, hidrolik Grand Tourer direksiyon eğrisi:
-    // - Hafif A/D dokunuşları ani savurma yapmaz, yumuşak şerit değiştirir (kübik+lineer progresif eğri).
-    // - Yüksek hızda direksiyon ağırlaşır ve kendini yumuşakça toplar.
+    // Forza Horizon "Normal Steering" / Precision Steer klavye direksiyon modeli:
+    // - İlk dokunuş yumuşak ve net (savurma yok), basılı tutunca gecikmeden kararlı döner.
+    // - Ters yöne kırmada (counter-steer) 2x hızlı geçiş ile viraj ve trafik manevraları keskin ve zahmetsiz.
+    const isCounterSteering =
+      desiredSteer !== 0 &&
+      Math.abs(this.steerInputSmoothed) > 0.04 &&
+      Math.sign(desiredSteer) !== Math.sign(this.steerInputSmoothed);
+
     const steerRate =
-      desiredSteer !== 0
-        ? Math.max(1.25, 2.05 - speedNorm * 0.65)
-        : 3.1 + speedNorm * 2.1;
+      desiredSteer === 0
+        ? 5.8 + speedNorm * 2.2
+        : isCounterSteering
+          ? 8.2
+          : Math.max(3.6, 4.9 - speedNorm * 1.15);
+
     const steerAlpha = 1 - Math.exp(-steerRate * dt);
     this.steerInputSmoothed += (desiredSteer - this.steerInputSmoothed) * steerAlpha;
     if (desiredSteer === 0 && Math.abs(this.steerInputSmoothed) < 0.002) {
       this.steerInputSmoothed = 0;
     }
 
+    // Dengeli progresif eğri: kısa dokunuşta hassas şerit ayarı, tam basışta güçlü dönüş
     const absS = Math.abs(this.steerInputSmoothed);
     const progressiveSteer =
-      Math.sign(this.steerInputSmoothed) * (0.38 * absS + 0.62 * absS * absS);
+      Math.sign(this.steerInputSmoothed) * (0.62 * absS + 0.38 * absS * absS);
 
-    const maxWheelRad = 0.25 - speedNorm * 0.165;
+    const maxWheelRad = 0.31 - speedNorm * 0.155;
     const wheelAngle = progressiveSteer * maxWheelRad;
     this.telemetry.steeringAngle = this.steerInputSmoothed;
 
