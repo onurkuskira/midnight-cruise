@@ -27,17 +27,17 @@ export interface SunGlareReading {
 const SKY_KEYFRAMES: SkyPalette[] = [
   {
     hour: 0.0,
-    zenith: new THREE.Color('#0c1030'),
-    mid: new THREE.Color('#241c4e'),
-    horizon: new THREE.Color('#4c3168'),
-    glow: new THREE.Color('#6b3f78'),
-    fog: new THREE.Color('#191533'),
-    hemiSky: new THREE.Color('#8e84d6'),
-    hemiGround: new THREE.Color('#2b2238'),
-    hemiIntensity: 1.05,
-    keyColor: new THREE.Color('#c6bdf2'),
-    keyIntensity: 0.72,
-    starOpacity: 0.72,
+    zenith: new THREE.Color('#070b22'),
+    mid: new THREE.Color('#19153c'),
+    horizon: new THREE.Color('#3b2759'),
+    glow: new THREE.Color('#5d3770'),
+    fog: new THREE.Color('#13112b'),
+    hemiSky: new THREE.Color('#7872c4'),
+    hemiGround: new THREE.Color('#221b30'),
+    hemiIntensity: 0.92,
+    keyColor: new THREE.Color('#b8b0ec'),
+    keyIntensity: 0.68,
+    starOpacity: 0.85,
   },
   {
     hour: 4.6,
@@ -111,33 +111,33 @@ const SKY_KEYFRAMES: SkyPalette[] = [
     starOpacity: 0.0,
   },
   {
-    // İKONİK MOR-EFLATUN ALACAKARANLIK (21:30 başlangıç atmosferi)
+    // İKONİK MOR-EFLATUN ALACAKARANLIK (21:30 başlangıç atmosferi — Bloom kapalıyken bile sinematik kontrast!)
     hour: 21.5,
-    zenith: new THREE.Color('#1d2058'),
-    mid: new THREE.Color('#6847a8'),
-    horizon: new THREE.Color('#d276a8'),
-    glow: new THREE.Color('#f0957d'),
-    fog: new THREE.Color('#342554'),
-    hemiSky: new THREE.Color('#b8a3f0'),
-    hemiGround: new THREE.Color('#453145'),
-    hemiIntensity: 1.48,
-    keyColor: new THREE.Color('#f6c9df'),
-    keyIntensity: 1.08,
-    starOpacity: 0.24,
+    zenith: new THREE.Color('#121642'),
+    mid: new THREE.Color('#4f3688'),
+    horizon: new THREE.Color('#c96a9a'),
+    glow: new THREE.Color('#f49876'),
+    fog: new THREE.Color('#261c42'),
+    hemiSky: new THREE.Color('#a692e8'),
+    hemiGround: new THREE.Color('#38273a'),
+    hemiIntensity: 1.18,
+    keyColor: new THREE.Color('#f6c3d8'),
+    keyIntensity: 0.96,
+    starOpacity: 0.38,
   },
   {
     hour: 24.0,
-    zenith: new THREE.Color('#0c1030'),
-    mid: new THREE.Color('#241c4e'),
-    horizon: new THREE.Color('#4c3168'),
-    glow: new THREE.Color('#6b3f78'),
-    fog: new THREE.Color('#191533'),
-    hemiSky: new THREE.Color('#8e84d6'),
-    hemiGround: new THREE.Color('#2b2238'),
-    hemiIntensity: 1.05,
-    keyColor: new THREE.Color('#c6bdf2'),
-    keyIntensity: 0.72,
-    starOpacity: 0.72,
+    zenith: new THREE.Color('#070b22'),
+    mid: new THREE.Color('#19153c'),
+    horizon: new THREE.Color('#3b2759'),
+    glow: new THREE.Color('#5d3770'),
+    fog: new THREE.Color('#13112b'),
+    hemiSky: new THREE.Color('#7872c4'),
+    hemiGround: new THREE.Color('#221b30'),
+    hemiIntensity: 0.92,
+    keyColor: new THREE.Color('#b8b0ec'),
+    keyIntensity: 0.68,
+    starOpacity: 0.85,
   },
 ];
 
@@ -270,14 +270,14 @@ export class NightAtmosphere {
     this.scene.environment = this.envRenderTarget.texture;
     this.scene.environmentIntensity = 1.02;
 
-    this.scene.fog = new THREE.FogExp2(0x342554, this.performanceMode ? 0.0041 : 0.0033);
+    this.scene.fog = new THREE.FogExp2(0x261c42, this.performanceMode ? 0.0031 : 0.0025);
     this.applyAtmosphere();
   }
 
   setPerformanceMode(enabled: boolean): void {
     this.performanceMode = enabled;
     if (this.scene.fog instanceof THREE.FogExp2) {
-      this.scene.fog.density = enabled ? 0.0041 : 0.0033;
+      this.scene.fog.density = enabled ? 0.0031 : 0.0025;
     }
   }
 

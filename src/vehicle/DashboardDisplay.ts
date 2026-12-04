@@ -182,8 +182,8 @@ export class DashboardDisplay {
     // 2. 768x384 CarPlay ekranı 2 Hz (0.5 sn) veya durum değişiminde güncellenir (GPU yükünü %90+ düşürür!)
     this.carplayRedrawTimer += dt;
     const liveKey = liveMusic?.current
-      ? `${liveMusic.current.uri}_${liveMusic.isPlaying ? 1 : 0}_${liveMusic.queue.length}_${Math.floor(this.computeLiveElapsedSec(liveMusic, serverNowMs))}`
-      : `demo_${this.trackIndex}_${Math.floor(this.trackElapsed)}`;
+      ? `${liveMusic.current.uri}_${liveMusic.isPlaying ? 1 : 0}_${liveMusic.queue.length}_${liveMusic.carplayEditorName || ''}_${Math.floor(this.computeLiveElapsedSec(liveMusic, serverNowMs))}`
+      : `demo_${this.trackIndex}_${liveMusic?.carplayEditorName || ''}_${Math.floor(this.trackElapsed)}`;
     const carplayStateKey = `${liveKey}_${zoneLabel}_${raining ? 1 : 0}_${players.length}_${restStop?.approaching ? 1 : 0}`;
     if (this.carplayRedrawTimer >= 0.5 || carplayStateKey !== this.lastCarplayKey) {
       this.carplayRedrawTimer = 0;
@@ -726,15 +726,14 @@ export class DashboardDisplay {
 
     ctx.fillStyle = '#1ed760';
     ctx.font = '600 12px Inter, system-ui, sans-serif';
-    ctx.fillText(
-      hasLive
+    const editorHint = liveMusic?.carplayEditorName
+      ? `CarPlay: ${liveMusic.carplayEditorName.slice(0, 12)}`
+      : hasLive
         ? displayPlaying
           ? 'Spotify Canlı · J: Müzik'
           : 'Duraklatıldı · J: Müzik'
-        : 'J: Spotify Bağla · P: Sonraki',
-      tx + 28,
-      artY + 99,
-    );
+        : 'J: Spotify Bağla · P: Sonraki';
+    ctx.fillText(editorHint, tx + 28, artY + 99);
 
     // Akıcı Spotify İlerleme Çubuğu
     const barX = spX + 20;

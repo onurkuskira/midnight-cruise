@@ -127,12 +127,48 @@ export class TrafficManager {
   private readonly playerHalfWidth = 0.98;
   private readonly playerHalfLength = 2.25;
 
+  // Gece trafiği için hafif, performans dostu paylaşımlı LED far/stop ve asfalt ışık konisi materyalleri
+  private readonly trafficHeadlightMat = new THREE.MeshBasicMaterial({ color: 0xfff4d6 });
+  private readonly trafficTaillightMat = new THREE.MeshBasicMaterial({ color: 0xff2838 });
+  private readonly trafficPlateMat = new THREE.MeshBasicMaterial({ color: 0xdfe6f2 });
+  private readonly trafficBeamMat: THREE.MeshBasicMaterial;
+  private readonly trafficTailGlowMat: THREE.MeshBasicMaterial;
+
   constructor(scene: THREE.Scene, _spline: RoadSpline) {
+    this.trafficBeamMat = new THREE.MeshBasicMaterial({
+      map: this.createSoftLightPoolTex('rgba(255, 240, 200, 0.34)', 'rgba(255, 224, 170, 0)'),
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.trafficTailGlowMat = new THREE.MeshBasicMaterial({
+      map: this.createSoftLightPoolTex('rgba(255, 42, 58, 0.36)', 'rgba(255, 20, 40, 0)'),
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+
     for (const spec of TRAFFIC_MODELS) {
       this.pools.set(spec.type, []);
     }
     scene.add(this.group);
     void this.preloadBlenderModels();
+  }
+
+  private createSoftLightPoolTex(innerColor: string, outerColor: string): THREE.CanvasTexture {
+    const c = document.createElement('canvas');
+    c.width = 64;
+    c.height = 64;
+    const ctx = c.getContext('2d')!;
+    const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+    g.addColorStop(0, innerColor);
+    g.addColorStop(0.55, innerColor.replace(/0\.\d+\)/, '0.12)'));
+    g.addColorStop(1, outerColor);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 64, 64);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
   }
 
   /**
@@ -401,10 +437,53 @@ export class TrafficManager {
     });
 
     car.bodySlot.add(clone);
+    this.attachSleekNightLights(car.bodySlot, car.spec);
     car.wheelNodes = wheelNodes;
     car.paintMaterials = paintMaterials;
     car.hasBlenderModel = true;
     return true;
+  }
+
+  /**
+   * Performans modunda (Bloom kapalıyken) bile gece trafik araçlarını canlı ve modern gösteren
+   * keskin LED far/stop şeridi ve dinamik ışık kullanmayan (0 GPU gölge yükü) yumuşak asfalt hüzmesi.
+   */
+  private attachSleekNightLights(slot: THREE.Group, spec: TrafficModelSpec): void {
+    const hw = spec.halfWidth * 0.72;
+    const hl = spec.halfLength;
+    const lightY = spec.type === 'suv' ? 0.74 : 0.62;
+
+    // Ön çift LED far + asfalt üstü yumuşak ışık hüzmesi (-Z aracın ileri yönü)
+    for (const side of [-1, 1] as const) {
+      const hlBar = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.07, 0.04), this.trafficHeadlightMat);
+      hlBar.position.set(side * hw, lightY, -hl - 0.01);
+      slot.add(hlBar);
+    }
+
+    const headPool = new THREE.Mesh(new THREE.PlaneGeometry(spec.halfWidth * 2.5, 7.5), this.trafficBeamMat);
+    headPool.rotation.x = -Math.PI / 2;
+    headPool.position.set(0, 0.04, -hl - 3.6);
+    slot.add(headPool);
+
+    // Arka modern boydan boya kırmızı LED stop şeridi + plaka ışığı + asfalt kızıl yansıması
+    const tailBar = new THREE.Mesh(
+      new THREE.BoxGeometry(spec.halfWidth * 1.62, 0.065, 0.045),
+      this.trafficTaillightMat,
+    );
+    tailBar.position.set(0, lightY + 0.06, hl + 0.01);
+    slot.add(tailBar);
+
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.11, 0.02), this.trafficPlateMat);
+    plate.position.set(0, lightY - 0.16, hl + 0.015);
+    slot.add(plate);
+
+    const tailPool = new THREE.Mesh(
+      new THREE.PlaneGeometry(spec.halfWidth * 2.1, 3.4),
+      this.trafficTailGlowMat,
+    );
+    tailPool.rotation.x = -Math.PI / 2;
+    tailPool.position.set(0, 0.04, hl + 1.5);
+    slot.add(tailPool);
   }
 
   private setCarPaint(car: PooledTrafficCar, colorHex: number): void {

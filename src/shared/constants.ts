@@ -162,5 +162,7 @@ export function createInitialMusicState(): RoomMusicState {
     isPlaying: false,
     positionMs: 0,
     updatedAtServerMs: Date.now(),
+    carplayEditorId: null,
+    carplayEditorName: null,
   };
 }

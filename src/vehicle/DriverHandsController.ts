@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { SEAT_EYE_POSITIONS } from '../shared/constants.ts';
 import type { SeatId, SteeringSide } from '../shared/types.ts';
+import { createRayBanAviatorMesh } from './RayBanAviator.ts';
 
 export type HandActionType =
   | 'shift'
@@ -19,14 +20,17 @@ interface ActiveHandAction {
   overlayTriggered: boolean;
 }
 
+interface IkArmRig {
+  root: THREE.Group;
+  upperMesh: THREE.Mesh;
+  elbowMesh: THREE.Mesh;
+  forearmMesh: THREE.Mesh;
+  cuffMesh: THREE.Mesh;
+}
+
 /**
- * Birinci şahıs sürücü elleri ve 3B güneş gözlüğü takma/çıkarma animasyon yöneticisi:
- * - Blender 5.3.0 Subdivision-Surface anatomik 3B eller (`driver_hand_left.glb` & `driver_hand_right.glb`) kullanır.
- * - Sürücünün SOL eli direksiyon simidini (9:30 hizası) doğal şekilde kavrar ve simitle birlikte döner.
- * - Sürücünün SAĞ eli boştadır (konsol/diz kenarında dinlenir); vites değişimi, silecek, far,
- *   ayna veya güneş gözlüğü tetiklendiğinde sağ el akıcı 3B yay hareketiyle hedefe uzanır.
- * - Gözlük takma/çıkarma animasyonu yolcu koltuklarında da yerel kameraya göre çalışır:
- *   sağ el gözlüğü cebinden/aşağıdan çıkarıp göze takar, ardından çerçeveli lens katmanını tetikler.
+ * Birinci şahıs sürücü elleri, 2-eklemli tam IK kollar (kesik/havada kalan kol sıfır!)
+ * ve yavaş sinematik 3B Ray-Ban Pilot gözlüğü takma/çıkarma animasyon yöneticisi.
  */
 export class DriverHandsController {
   private readonly cockpitRoot: THREE.Group;
@@ -40,6 +44,9 @@ export class DriverHandsController {
   private readonly rightHandSlot = new THREE.Group();
   private readonly heldSunglasses = new THREE.Group();
 
+  private readonly leftArmRig: IkArmRig;
+  private readonly rightArmRig: IkArmRig;
+
   private steeringSide: SteeringSide = 'left';
   private localSeat: SeatId = 'front-left';
   private isDriverSeat = true;
@@ -51,7 +58,18 @@ export class DriverHandsController {
   private readonly currentHandPos = new THREE.Vector3();
   private readonly tmpTarget = new THREE.Vector3();
   private readonly tmpShoulder = new THREE.Vector3();
+  private readonly tmpLeftShoulder = new THREE.Vector3();
+  private readonly tmpLeftWristWorld = new THREE.Vector3();
+  private readonly tmpLeftWristLocal = new THREE.Vector3();
+  private readonly tmpRightWristLocal = new THREE.Vector3();
   private readonly tmpDir = new THREE.Vector3();
+  private readonly tmpElbow = new THREE.Vector3();
+  private readonly tmpMid = new THREE.Vector3();
+  private readonly tmpSide = new THREE.Vector3();
+  private readonly tmpBend = new THREE.Vector3();
+  private readonly tmpUp = new THREE.Vector3(0, 1, 0);
+  private readonly tmpQuat = new THREE.Quaternion();
+  private readonly tmpInvCockpit = new THREE.Matrix4();
 
   private readonly skinMat = new THREE.MeshStandardMaterial({
     color: 0xdba98a,
@@ -60,9 +78,15 @@ export class DriverHandsController {
     fog: false,
   });
   private readonly sleeveMat = new THREE.MeshStandardMaterial({
-    color: 0x1b202b,
+    color: 0x1a1f2b,
     roughness: 0.84,
-    metalness: 0.04,
+    metalness: 0.05,
+    fog: false,
+  });
+  private readonly cuffMat = new THREE.MeshStandardMaterial({
+    color: 0x262d3d,
+    roughness: 0.72,
+    metalness: 0.08,
     fog: false,
   });
 
@@ -70,10 +94,29 @@ export class DriverHandsController {
     this.cockpitRoot = cockpitRoot;
     this.leftHandMount.add(this.leftHandSlot);
     this.rightForearmPivot.add(this.rightHandSlot);
+    this.leftArmRig = this.createIkArmRig();
+    this.rightArmRig = this.createIkArmRig();
     this.buildFallbackHands();
     this.setupHeldSunglasses();
     this.rightHandRoot.add(this.rightForearmPivot);
     void this.loadSculptedBlenderHands();
+  }
+
+  private createIkArmRig(): IkArmRig {
+    const root = new THREE.Group();
+    // Birim uzunluklu silindirler (Y ekseni boyunca 1m) -> her karede omuz-dirsek-bilek arasına gerilir
+    const upperGeo = new THREE.CylinderGeometry(0.044, 0.052, 1.0, 12);
+    const forearmGeo = new THREE.CylinderGeometry(0.032, 0.043, 1.0, 12);
+    const elbowGeo = new THREE.SphereGeometry(0.044, 12, 10);
+    const cuffGeo = new THREE.CylinderGeometry(0.035, 0.036, 0.042, 12);
+
+    const upperMesh = new THREE.Mesh(upperGeo, this.sleeveMat);
+    const elbowMesh = new THREE.Mesh(elbowGeo, this.sleeveMat);
+    const forearmMesh = new THREE.Mesh(forearmGeo, this.sleeveMat);
+    const cuffMesh = new THREE.Mesh(cuffGeo, this.cuffMat);
+
+    root.add(upperMesh, elbowMesh, forearmMesh, cuffMesh);
+    return { root, upperMesh, elbowMesh, forearmMesh, cuffMesh };
   }
 
   private async loadSculptedBlenderHands(): Promise<void> {
@@ -116,17 +159,23 @@ export class DriverHandsController {
     this.steeringSide = steeringSide;
     this.steeringWheel = steeringWheel;
 
-    // Sol el doğrudan direksiyon simidinin 9:30 hizasına (R=0.165, tüp r=0.0185) milimetrik oturur
+    // Sol el doğrudan direksiyon simidinin 9:30 hizasına milimetrik oturur
     if (this.leftHandMount.parent) {
       this.leftHandMount.parent.remove(this.leftHandMount);
     }
-    this.leftHandMount.position.set(-0.160, 0.040, 0.0);
+    this.leftHandMount.position.set(-0.16, 0.04, 0.0);
     this.leftHandMount.rotation.set(0.0, 0.0, -0.24);
     steeringWheel.add(this.leftHandMount);
 
-    // Sağ el kokpit köküne bağlanır; serbestçe vites/silecek/gözlük hedeflerine uzanır
+    // Sağ el ve her iki IK ceket kolu kokpit köküne bağlanır (asla kesik veya boşlukta kalmaz!)
     if (this.rightHandRoot.parent !== this.cockpitRoot) {
       this.cockpitRoot.add(this.rightHandRoot);
+    }
+    if (this.leftArmRig.root.parent !== this.cockpitRoot) {
+      this.cockpitRoot.add(this.leftArmRig.root);
+    }
+    if (this.rightArmRig.root.parent !== this.cockpitRoot) {
+      this.cockpitRoot.add(this.rightArmRig.root);
     }
 
     this.recomputeRestPosition();
@@ -148,14 +197,15 @@ export class DriverHandsController {
     if (!this.isDriverSeat && type !== 'sunglasses_on' && type !== 'sunglasses_off') {
       return;
     }
+    // Ray-Ban Pilot gözlüğü takma/çıkarma animasyonu yavaş, akıcı ve sinematik (1.55 sn / 1.40 sn)
     const durations: Record<HandActionType, number> = {
-      shift: 0.72,
-      wiper: 0.62,
-      headlight: 0.56,
-      mirror: 0.62,
-      track: 0.54,
-      sunglasses_on: 0.86,
-      sunglasses_off: 0.82,
+      shift: 0.78,
+      wiper: 0.66,
+      headlight: 0.60,
+      mirror: 0.68,
+      track: 0.58,
+      sunglasses_on: 1.55,
+      sunglasses_off: 1.40,
     };
 
     this.activeAction = {
@@ -167,15 +217,32 @@ export class DriverHandsController {
   }
 
   update(dt: number, elapsed: number, shiftKnobLocalPos: THREE.Vector3): void {
-    // Sol el yalnızca yerel oyuncu sürücü koltuğundayken direksiyonda görünür
-    this.leftHandMount.visible = this.isDriverSeat && Boolean(this.steeringWheel);
+    const showLeft = this.isDriverSeat && Boolean(this.steeringWheel);
+    this.leftHandMount.visible = showLeft;
+    this.leftArmRig.root.visible = showLeft;
 
     const isGlassesAction =
       this.activeAction?.type === 'sunglasses_on' || this.activeAction?.type === 'sunglasses_off';
+    const showRight = this.isDriverSeat || isGlassesAction;
+    this.rightHandRoot.visible = showRight;
+    this.rightArmRig.root.visible = showRight;
 
-    // Sağ el: sürücü koltuğunda her zaman boşta görünür; yolcu koltuğunda yalnızca gözlük takarken/çıkarırken görünür
-    this.rightHandRoot.visible = this.isDriverSeat || isGlassesAction;
-    if (!this.rightHandRoot.visible) return;
+    const eye = SEAT_EYE_POSITIONS[this.localSeat];
+
+    // 1. Sol IK kol (sürücünün sol omzundan direksiyonla dönen sol bileğe kesintisiz ceket kolu!)
+    if (showLeft && this.steeringWheel) {
+      this.cockpitRoot.updateMatrixWorld(true);
+      // Sol bilek noktası: leftHandMount'ın hafif gerisi (+Z bileğe doğru)
+      this.tmpLeftWristWorld.set(-0.02, -0.02, 0.08);
+      this.leftHandMount.localToWorld(this.tmpLeftWristWorld);
+      this.tmpInvCockpit.copy(this.cockpitRoot.matrixWorld).invert();
+      this.tmpLeftWristLocal.copy(this.tmpLeftWristWorld).applyMatrix4(this.tmpInvCockpit);
+
+      this.tmpLeftShoulder.set(eye.x - 0.21, eye.y - 0.28, eye.z + 0.09);
+      this.solveTwoBoneArm(this.leftArmRig, this.tmpLeftShoulder, this.tmpLeftWristLocal, -1);
+    }
+
+    if (!showRight) return;
 
     const breathX = Math.sin(elapsed * 1.45) * 0.004;
     const breathY = Math.cos(elapsed * 1.9) * 0.0045;
@@ -189,34 +256,46 @@ export class DriverHandsController {
       this.activeAction.elapsed += dt;
       const u = Math.min(1, this.activeAction.elapsed / this.activeAction.duration);
 
-      // Yumuşak gidiş-bekleyiş-dönüş ağırlığı (0 -> 1 -> 0)
       const reachWeight = this.smoothReachCurve(u);
       const goal = this.getActionTarget(this.activeAction.type, shiftKnobLocalPos, u);
 
       if (this.activeAction.type === 'sunglasses_on') {
-        // 0..0.24: cepten çıkarma, 0.24..0.72: göze kaldırma, 0.72+: çerçeve aktif ve el iniyor
-        const liftT = u < 0.72 ? this.easeInOutCubic(Math.min(1, u / 0.62)) : this.easeInOutCubic(Math.max(0, 1 - (u - 0.72) / 0.28));
+        // 0..0.58: yavaş, stil sahibi kavisle pilot gözlüğü göze kaldır -> 0.58..0.74: buruna oturt -> 0.74..1.0: el sakinçe iner
+        let liftT = 0;
+        if (u < 0.58) {
+          liftT = this.easeInOutCubic(u / 0.58);
+        } else if (u < 0.72) {
+          liftT = 1.0;
+        } else {
+          liftT = this.easeInOutCubic(Math.max(0, 1 - (u - 0.72) / 0.28));
+        }
         this.tmpTarget.lerpVectors(this.restPos, goal, liftT);
-        // Göze yaklaşırken doğal yay yüksekliği ekle
-        this.tmpTarget.y += Math.sin(liftT * Math.PI) * 0.04;
+        this.tmpTarget.y += Math.sin(liftT * Math.PI) * 0.048;
         targetPitch = -0.18 + liftT * 0.52;
-        targetRoll = 0.08 - liftT * 0.22;
-        showHeldGlasses = u < 0.70;
+        targetRoll = 0.08 - liftT * 0.20;
+        showHeldGlasses = u < 0.68;
 
-        if (u >= 0.66 && !this.activeAction.overlayTriggered) {
+        if (u >= 0.62 && !this.activeAction.overlayTriggered) {
           this.activeAction.overlayTriggered = true;
           this.onSunglassesOverlaySync?.(true);
         }
       } else if (this.activeAction.type === 'sunglasses_off') {
-        // 0..0.34: el göze gider, 0.34: çerçeve kalkar & 3B gözlük ele geçer, 0.34..1.0: cebe iner
-        const liftT = u < 0.36 ? this.easeInOutCubic(u / 0.36) : this.easeInOutCubic(Math.max(0, 1 - (u - 0.36) / 0.64));
+        // 0..0.34: el göze gider -> 0.34..0.46: gözlüğü nazikçe çıkar -> 0.46..1.0: yavaşça indir
+        let liftT = 0;
+        if (u < 0.34) {
+          liftT = this.easeInOutCubic(u / 0.34);
+        } else if (u < 0.46) {
+          liftT = 1.0;
+        } else {
+          liftT = this.easeInOutCubic(Math.max(0, 1 - (u - 0.46) / 0.54));
+        }
         this.tmpTarget.lerpVectors(this.restPos, goal, liftT);
-        this.tmpTarget.y += Math.sin(liftT * Math.PI) * 0.035;
+        this.tmpTarget.y += Math.sin(liftT * Math.PI) * 0.042;
         targetPitch = -0.18 + liftT * 0.52;
-        targetRoll = 0.08 - liftT * 0.22;
-        showHeldGlasses = u >= 0.30 && u < 0.94;
+        targetRoll = 0.08 - liftT * 0.20;
+        showHeldGlasses = u >= 0.34 && u < 0.94;
 
-        if (u >= 0.32 && !this.activeAction.overlayTriggered) {
+        if (u >= 0.36 && !this.activeAction.overlayTriggered) {
           this.activeAction.overlayTriggered = true;
           this.onSunglassesOverlaySync?.(false);
         }
@@ -243,27 +322,90 @@ export class DriverHandsController {
       }
     }
 
-    const follow = Math.min(1, dt * 18);
+    const follow = 1 - Math.exp(-(isGlassesAction ? 10.5 : 16) * dt);
     this.currentHandPos.lerp(this.tmpTarget, follow);
     this.rightHandRoot.position.copy(this.currentHandPos);
     this.heldSunglasses.visible = showHeldGlasses;
 
-    // Ön kolun sürücü/yolcu sağ omzundan doğal olarak uzanması için yönelim hesapla
-    const eye = SEAT_EYE_POSITIONS[this.localSeat];
-    this.tmpShoulder.set(eye.x + 0.23, eye.y - 0.30, eye.z + 0.08);
+    // 2. Sağ el yönelimi ve sağ IK kol (sağ omuz -> dirsek -> sağ bilek tam bağlı!)
+    this.tmpShoulder.set(eye.x + 0.21, eye.y - 0.28, eye.z + 0.09);
     this.tmpDir.subVectors(this.tmpShoulder, this.currentHandPos);
     const yawBack = Math.atan2(this.tmpDir.x, this.tmpDir.z);
     this.rightHandRoot.rotation.set(targetPitch, yawBack * 0.42, targetRoll);
+
+    // Sağ bileği elin hafif arkasına bağla (kesik kol kenarını tamamen kapatır)
+    this.tmpRightWristLocal
+      .copy(this.currentHandPos)
+      .addScaledVector(this.tmpDir.normalize(), 0.065);
+    this.solveTwoBoneArm(this.rightArmRig, this.tmpShoulder, this.tmpRightWristLocal, 1);
+  }
+
+  /**
+   * 2-kemikli analitik IK çözücü (Kosinüs Teoremi):
+   * Omuzdan bileğe doğru üst kol + dirsek + ön kol ceket manşetini sıfır kopma ile yerleştirir.
+   */
+  private solveTwoBoneArm(
+    rig: IkArmRig,
+    shoulder: THREE.Vector3,
+    wrist: THREE.Vector3,
+    sideSign: -1 | 1,
+  ): void {
+    const upperLen = 0.30;
+    const lowerLen = 0.28;
+
+    this.tmpDir.subVectors(wrist, shoulder);
+    const rawDist = this.tmpDir.length();
+    const dist = Math.max(0.14, Math.min(upperLen + lowerLen - 0.015, rawDist));
+    this.tmpDir.divideScalar(Math.max(0.0001, rawDist));
+
+    // Dirsek doğal olarak hafif dışa (kapı/konsola doğru) ve aşağı doğru bükülür
+    this.tmpBend.set(sideSign * 0.52, -0.82, 0.22).normalize();
+    // tmpDir'e dik bükülme yönü (Gram-Schmidt)
+    const dot = this.tmpBend.dot(this.tmpDir);
+    this.tmpSide.copy(this.tmpBend).addScaledVector(this.tmpDir, -dot);
+    if (this.tmpSide.lengthSq() < 0.001) {
+      this.tmpSide.set(sideSign, -1, 0).normalize();
+    } else {
+      this.tmpSide.normalize();
+    }
+
+    const cosA = (upperLen * upperLen + dist * dist - lowerLen * lowerLen) / (2 * upperLen * dist);
+    const clampedCos = Math.max(-1, Math.min(1, cosA));
+    const sinA = Math.sqrt(Math.max(0, 1 - clampedCos * clampedCos));
+
+    this.tmpElbow
+      .copy(shoulder)
+      .addScaledVector(this.tmpDir, upperLen * clampedCos)
+      .addScaledVector(this.tmpSide, upperLen * sinA);
+
+    this.placeCylinderBetween(rig.upperMesh, shoulder, this.tmpElbow);
+    rig.elbowMesh.position.copy(this.tmpElbow);
+    this.placeCylinderBetween(rig.forearmMesh, this.tmpElbow, wrist);
+
+    // Bilek manşetini bileğin tam girişine hizala
+    this.tmpDir.subVectors(wrist, this.tmpElbow).normalize();
+    rig.cuffMesh.position.copy(wrist).addScaledVector(this.tmpDir, -0.02);
+    this.tmpQuat.setFromUnitVectors(this.tmpUp, this.tmpDir);
+    rig.cuffMesh.quaternion.copy(this.tmpQuat);
+  }
+
+  private placeCylinderBetween(mesh: THREE.Mesh, a: THREE.Vector3, b: THREE.Vector3): void {
+    this.tmpMid.addVectors(a, b).multiplyScalar(0.5);
+    this.tmpDir.subVectors(b, a);
+    const len = Math.max(0.02, this.tmpDir.length());
+    this.tmpDir.divideScalar(len);
+    mesh.position.copy(this.tmpMid);
+    this.tmpQuat.setFromUnitVectors(this.tmpUp, this.tmpDir);
+    mesh.quaternion.copy(this.tmpQuat);
+    mesh.scale.set(1, len, 1);
   }
 
   private recomputeRestPosition(): void {
     const eye = SEAT_EYE_POSITIONS[this.localSeat];
     const driverX = this.steeringSide === 'left' ? -0.52 : 0.52;
     if (this.isDriverSeat) {
-      // Sağ el direksiyon dışında, sağ diz / orta konsol kenarında rahat dinlenme pozisyonunda
       this.restPos.set(driverX + 0.28, 0.72, 0.02);
     } else {
-      // Yolcu koltuğunda sağ cep / diz hizası (gözlük takarken buradan yükselir)
       this.restPos.set(eye.x + 0.20, eye.y - 0.42, eye.z - 0.14);
     }
   }
@@ -277,10 +419,12 @@ export class DriverHandsController {
     const eye = SEAT_EYE_POSITIONS[this.localSeat];
     switch (type) {
       case 'shift':
-        // Vites topuzunu tam üstten organik biçimde kavra
-        return new THREE.Vector3(shiftKnobLocalPos.x + 0.008, shiftKnobLocalPos.y + 0.045, shiftKnobLocalPos.z + 0.015);
+        return new THREE.Vector3(
+          shiftKnobLocalPos.x + 0.008,
+          shiftKnobLocalPos.y + 0.045,
+          shiftKnobLocalPos.z + 0.015,
+        );
       case 'wiper':
-        // Sağ silecek kolunun ucuna uzan ve yukarı/aşağı hafifçe tıkla
         return new THREE.Vector3(driverX + 0.195, 0.925 + Math.sin(u * Math.PI * 2) * 0.018, -0.39);
       case 'headlight':
         return new THREE.Vector3(driverX - 0.15, 0.92, -0.39);
@@ -290,8 +434,7 @@ export class DriverHandsController {
         return new THREE.Vector3(0.03, 1.02, -0.28);
       case 'sunglasses_on':
       case 'sunglasses_off':
-        // Tam yerel kamera göz hizasının önüne (gözlüğü burun köprüsüne oturtur)
-        return new THREE.Vector3(eye.x + 0.03, eye.y - 0.035, eye.z - 0.20);
+        return new THREE.Vector3(eye.x + 0.032, eye.y - 0.032, eye.z - 0.21);
     }
   }
 
@@ -306,89 +449,23 @@ export class DriverHandsController {
     return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
   }
 
-  /**
-   * Blender GLB elleri yüklenene kadar (ilk ~50 ms) minimal yedek el geometrisi.
-   */
   private buildFallbackHands(): void {
     const leftPalm = new THREE.Mesh(new THREE.SphereGeometry(0.034, 12, 10), this.skinMat);
     leftPalm.scale.set(0.65, 1.0, 0.55);
     leftPalm.position.set(-0.018, 0, 0.008);
     this.leftHandSlot.add(leftPalm);
 
-    const leftArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.032, 0.22, 6, 10), this.sleeveMat);
-    leftArm.rotation.set(1.04, 0, 0.38);
-    leftArm.position.set(-0.070, -0.140, 0.165);
-    this.leftHandSlot.add(leftArm);
-
     const rightPalm = new THREE.Mesh(new THREE.SphereGeometry(0.036, 12, 10), this.skinMat);
     rightPalm.scale.set(0.92, 0.42, 1.0);
     this.rightHandSlot.add(rightPalm);
-
-    const rightArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.032, 0.22, 6, 10), this.sleeveMat);
-    rightArm.rotation.set(Math.PI / 2 - 0.10, 0, -0.06);
-    rightArm.position.set(0.022, -0.024, 0.215);
-    this.rightHandSlot.add(rightArm);
   }
 
   private setupHeldSunglasses(): void {
-    // Sağ elin cepten çıkarıp göze taktığı detaylı 3B Wayfarer/Aviator güneş gözlüğü
-    this.buildHeldSunglassesMesh();
-    this.heldSunglasses.position.set(-0.044, 0.018, -0.058);
-    this.heldSunglasses.rotation.set(0.14, 0.06, 0.0);
+    const aviator = createRayBanAviatorMesh(1.04);
+    this.heldSunglasses.add(aviator);
+    this.heldSunglasses.position.set(-0.044, 0.018, -0.056);
+    this.heldSunglasses.rotation.set(0.12, 0.05, 0.0);
     this.heldSunglasses.visible = false;
     this.rightForearmPivot.add(this.heldSunglasses);
-  }
-
-  private buildHeldSunglassesMesh(): void {
-    const frameMat = new THREE.MeshStandardMaterial({
-      color: 0x161210,
-      roughness: 0.24,
-      metalness: 0.38,
-    });
-    const goldBridgeMat = new THREE.MeshStandardMaterial({
-      color: 0xd4b270,
-      roughness: 0.22,
-      metalness: 0.88,
-    });
-    const lensMat = new THREE.MeshStandardMaterial({
-      color: 0x1a1512,
-      roughness: 0.08,
-      metalness: 0.45,
-      transparent: true,
-      opacity: 0.84,
-    });
-
-    for (const side of [-1, 1]) {
-      // Kavisli lens çerçevesi
-      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.0036, 10, 24), frameMat);
-      rim.scale.set(1.22, 0.88, 1);
-      rim.position.set(side * 0.036, 0, 0);
-      this.heldSunglasses.add(rim);
-
-      // Koyu polarize cam lens
-      const lens = new THREE.Mesh(new THREE.CircleGeometry(0.0245, 22), lensMat);
-      lens.scale.set(1.20, 0.86, 1);
-      lens.position.set(side * 0.036, 0, 0.001);
-      this.heldSunglasses.add(lens);
-
-      const lensBack = lens.clone();
-      lensBack.rotation.y = Math.PI;
-      lensBack.position.z = -0.001;
-      this.heldSunglasses.add(lensBack);
-
-      // Gözlük sapları (geriye şakaklara doğru açılmış)
-      const temple = new THREE.Mesh(new THREE.BoxGeometry(0.0045, 0.006, 0.115), frameMat);
-      temple.position.set(side * 0.066, 0.004, 0.056);
-      this.heldSunglasses.add(temple);
-    }
-
-    // İnce altın burun köprüsü ve üst kaş çıtası
-    const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.004, 0.005), goldBridgeMat);
-    bridge.position.set(0, 0.006, 0.002);
-    this.heldSunglasses.add(bridge);
-
-    const browBar = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.0032, 0.004), goldBridgeMat);
-    browBar.position.set(0, 0.022, 0.002);
-    this.heldSunglasses.add(browBar);
   }
 }

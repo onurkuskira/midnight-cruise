@@ -7,6 +7,7 @@ type MusicTab = 'search' | 'liked' | 'playlists' | 'queue';
 
 export interface SpotifyUICallbacks {
   onOpenChange: (open: boolean) => void;
+  onNotice?: (message: string) => void;
 }
 
 /**
@@ -76,6 +77,19 @@ export class SpotifyUI {
 
   setOpen(next: boolean): void {
     if (this.open === next) return;
+    if (next) {
+      const lockerName = this.network.getCarplayLockedByOtherName();
+      if (lockerName) {
+        this.callbacks.onNotice?.(
+          `${lockerName} şu an CarPlay ekranını kullanıyor. Kapatınca açabilirsin.`,
+        );
+        return;
+      }
+      this.network.setCarplayLock(true);
+    } else {
+      this.network.setCarplayLock(false);
+    }
+
     this.open = next;
     this.root.classList.toggle('hidden', !next);
     this.callbacks.onOpenChange(next);
@@ -89,6 +103,14 @@ export class SpotifyUI {
 
   refresh(): void {
     if (this.open) {
+      const lockerName = this.network.getCarplayLockedByOtherName();
+      if (lockerName) {
+        this.open = false;
+        this.root.classList.add('hidden');
+        this.callbacks.onOpenChange(false);
+        this.callbacks.onNotice?.(`${lockerName} CarPlay ekranını devraldı.`);
+        return;
+      }
       this.render();
     }
   }

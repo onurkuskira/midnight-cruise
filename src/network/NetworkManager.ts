@@ -291,6 +291,26 @@ export class NetworkManager {
     this.send({ type: 'music_seek', positionMs });
   }
 
+  getCarplayLockedByOtherName(): string | null {
+    const m = this.state?.music;
+    if (!m?.carplayEditorId || !this.localPlayerId) return null;
+    if (m.carplayEditorId === this.localPlayerId) return null;
+    if (!this.state?.players[m.carplayEditorId]) return null;
+    return m.carplayEditorName || 'Başka bir oyuncu';
+  }
+
+  setCarplayLock(open: boolean): void {
+    if (!this.state || !this.localPlayerId) return;
+    if (this.isSolo) {
+      const m = this.state.music;
+      m.carplayEditorId = open ? this.localPlayerId : null;
+      m.carplayEditorName = open ? (this.state.players[this.localPlayerId]?.name || 'Sürücü') : null;
+      this.bus.emit('network:music', { music: { ...m } });
+      return;
+    }
+    this.send({ type: 'music_carplay_lock', open });
+  }
+
   private startSoloSession(config: RoomConfig): void {
     const playerId = 'solo-driver';
     const driverSeat = getDriverSeat(config.steeringSide);

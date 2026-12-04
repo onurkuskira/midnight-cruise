@@ -13,46 +13,81 @@
       <div id="sunglasses-overlay" aria-hidden="true">
         <svg class="sunglasses-frame-svg" viewBox="0 0 1600 900" preserveAspectRatio="none">
           <defs>
-            <linearGradient id="sgLensGrad" x1="0" y1="0" x2="0.1" y2="1">
-              <stop offset="0%" stop-color="#17110c" stop-opacity="0.58" />
-              <stop offset="55%" stop-color="#1c150f" stop-opacity="0.42" />
-              <stop offset="100%" stop-color="#0f0c0a" stop-opacity="0.30" />
+            <!-- İkonik Ray-Ban RB3025 G-15 Pilot Polarize Lens Gradyanı (üstte güneş kırıcı füme-zümrüt, altta berrak gece görüşü!) -->
+            <linearGradient id="aviatorLensGrad" x1="0" y1="0" x2="0.06" y2="1">
+              <stop offset="0%" stop-color="#0d1b15" stop-opacity="0.54" />
+              <stop offset="32%" stop-color="#14231b" stop-opacity="0.34" />
+              <stop offset="68%" stop-color="#1a221c" stop-opacity="0.18" />
+              <stop offset="100%" stop-color="#121614" stop-opacity="0.08" />
             </linearGradient>
-            <linearGradient id="sgGlint" x1="0" y1="0" x2="0.9" y2="0.85">
-              <stop offset="0%" stop-color="#ffffff" stop-opacity="0.13" />
-              <stop offset="28%" stop-color="#ffffff" stop-opacity="0.02" />
-              <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+            <!-- Sıcak anti-refle altın-amber ince polarize yansıma -->
+            <linearGradient id="aviatorSheen" x1="0" y1="0" x2="0.88" y2="0.72">
+              <stop offset="0%" stop-color="#ffe7b3" stop-opacity="0.16" />
+              <stop offset="22%" stop-color="#9ef0c9" stop-opacity="0.05" />
+              <stop offset="52%" stop-color="#ffffff" stop-opacity="0.0" />
+              <stop offset="100%" stop-color="#f5d08a" stop-opacity="0.04" />
             </linearGradient>
-            <linearGradient id="sgFrameRim" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="#221914" />
-              <stop offset="50%" stop-color="#0c0908" />
-              <stop offset="100%" stop-color="#1f1712" />
+            <!-- 18K fırçalanmış altın metal pilot çerçeve -->
+            <linearGradient id="aviatorGoldRim" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#f7e2a8" />
+              <stop offset="28%" stop-color="#c99f52" />
+              <stop offset="56%" stop-color="#fff0c2" />
+              <stop offset="82%" stop-color="#9a7230" />
+              <stop offset="100%" stop-color="#e5c273" />
             </linearGradient>
+            <!-- Çerçeve dışı hafif optik kenar vinyeti -->
+            <radialGradient id="aviatorVignette" cx="50%" cy="48%" r="62%">
+              <stop offset="72%" stop-color="#000000" stop-opacity="0" />
+              <stop offset="100%" stop-color="#070a09" stop-opacity="0.38" />
+            </radialGradient>
           </defs>
 
-          <!-- Stereoskopik gerçekçi gözlük camı (yolun ortasını kapatmadan tam görüş, köşe kenarları açık!) -->
-          <path
-            d="M 74 74 C 240 24, 620 26, 760 76 Q 800 92, 840 76 C 980 26, 1360 24, 1526 74 C 1564 88, 1574 134, 1560 220 L 1524 624 C 1500 788, 1340 854, 1080 856 C 915 856, 836 818, 800 784 C 764 818, 685 856, 520 856 C 260 854, 100 788, 76 624 L 40 220 C 26 134, 36 88, 74 74 Z"
-            fill="url(#sgLensGrad)"
-          />
-          <path
-            d="M 74 74 C 240 24, 620 26, 760 76 Q 800 92, 840 76 C 980 26, 1360 24, 1526 74 C 1564 88, 1574 134, 1560 220 L 1524 624 C 1500 788, 1340 854, 1080 856 C 915 856, 836 818, 800 784 C 764 818, 685 856, 520 856 C 260 854, 100 788, 76 624 L 40 220 C 26 134, 36 88, 74 74 Z"
-            fill="url(#sgGlint)"
-          />
+          <!-- Hafif dış kenar derinlik vinyeti -->
+          <rect x="0" y="0" width="1600" height="900" fill="url(#aviatorVignette)" />
 
-          <!-- Zarif kavisli dış gözlük çerçevesi (üst kaş kıvrımı, alt kemik kenar ve burun çentiği) -->
+          <!-- SOL PILOT (AVIATOR) DAMLA LENSİ -->
           <path
-            d="M 74 74 C 240 24, 620 26, 760 76 Q 800 92, 840 76 C 980 26, 1360 24, 1526 74 C 1564 88, 1574 134, 1560 220 L 1524 624 C 1500 788, 1340 854, 1080 856 C 915 856, 836 818, 800 784 C 764 818, 685 856, 520 856 C 260 854, 100 788, 76 624 L 40 220 C 26 134, 36 88, 74 74 Z"
+            d="M 118 82 C 260 50, 560 56, 712 108 C 756 124, 766 196, 746 332 C 718 524, 622 768, 434 832 C 232 886, 86 734, 54 452 C 32 252, 48 100, 118 82 Z"
+            fill="url(#aviatorLensGrad)"
+          />
+          <path
+            d="M 118 82 C 260 50, 560 56, 712 108 C 756 124, 766 196, 746 332 C 718 524, 622 768, 434 832 C 232 886, 86 734, 54 452 C 32 252, 48 100, 118 82 Z"
+            fill="url(#aviatorSheen)"
+          />
+          <path
+            d="M 118 82 C 260 50, 560 56, 712 108 C 756 124, 766 196, 746 332 C 718 524, 622 768, 434 832 C 232 886, 86 734, 54 452 C 32 252, 48 100, 118 82 Z"
             fill="none"
-            stroke="url(#sgFrameRim)"
-            stroke-width="26"
+            stroke="url(#aviatorGoldRim)"
+            stroke-width="10"
             stroke-linejoin="round"
           />
 
-          <!-- İnce altın üst köprü vurgusu + yan sap bağlantıları -->
-          <path d="M 738 66 Q 800 54 862 66" fill="none" stroke="#c8a86b" stroke-width="7" stroke-linecap="round" opacity="0.88" />
-          <path d="M 0 112 L 48 122" stroke="#110e0c" stroke-width="28" stroke-linecap="round" />
-          <path d="M 1600 112 L 1552 122" stroke="#110e0c" stroke-width="28" stroke-linecap="round" />
+          <!-- SAĞ PILOT (AVIATOR) DAMLA LENSİ -->
+          <path
+            d="M 1482 82 C 1340 50, 1040 56, 888 108 C 844 124, 834 196, 854 332 C 882 524, 978 768, 1166 832 C 1368 886, 1514 734, 1546 452 C 1568 252, 1552 100, 1482 82 Z"
+            fill="url(#aviatorLensGrad)"
+          />
+          <path
+            d="M 1482 82 C 1340 50, 1040 56, 888 108 C 844 124, 834 196, 854 332 C 882 524, 978 768, 1166 832 C 1368 886, 1514 734, 1546 452 C 1568 252, 1552 100, 1482 82 Z"
+            fill="url(#aviatorSheen)"
+          />
+          <path
+            d="M 1482 82 C 1340 50, 1040 56, 888 108 C 844 124, 834 196, 854 332 C 882 524, 978 768, 1166 832 C 1368 886, 1514 734, 1546 452 C 1568 252, 1552 100, 1482 82 Z"
+            fill="none"
+            stroke="url(#aviatorGoldRim)"
+            stroke-width="10"
+            stroke-linejoin="round"
+          />
+
+          <!-- İKONİK ÇİFT ALTIN KÖPRÜ (Üst düz pilot bar + kavisli alt burun köprüsü) -->
+          <path d="M 622 86 Q 800 72 978 86" fill="none" stroke="url(#aviatorGoldRim)" stroke-width="9" stroke-linecap="round" />
+          <path d="M 738 148 Q 800 124 862 148" fill="none" stroke="url(#aviatorGoldRim)" stroke-width="8" stroke-linecap="round" />
+
+          <!-- Zarif yarı-şeffaf burun pedleri & ince altın sap bağlantıları -->
+          <ellipse cx="754" cy="214" rx="11" ry="26" transform="rotate(-10 754 214)" fill="#f8f2e4" fill-opacity="0.22" stroke="url(#aviatorGoldRim)" stroke-width="2" />
+          <ellipse cx="846" cy="214" rx="11" ry="26" transform="rotate(10 846 214)" fill="#f8f2e4" fill-opacity="0.22" stroke="url(#aviatorGoldRim)" stroke-width="2" />
+          <path d="M 0 124 L 62 134" stroke="url(#aviatorGoldRim)" stroke-width="11" stroke-linecap="round" />
+          <path d="M 1600 124 L 1538 134" stroke="url(#aviatorGoldRim)" stroke-width="11" stroke-linecap="round" />
         </svg>
       </div>
       <div id="lobby-root"></div>

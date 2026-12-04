@@ -74,6 +74,7 @@ export class CockpitBuilder {
 
   private wiperPhase = 0;
   private lastWiperDir = 1;
+  private wheelRotSmoothed = 0;
   private onWiperStroke?: () => void;
 
   constructor(scene: THREE.Scene) {
@@ -309,11 +310,12 @@ export class CockpitBuilder {
     liveMusic: RoomMusicState | null = null,
     serverNowMs = Date.now(),
   ): void {
-    // Direksiyon dönüşü (hem Blender GLB düğümü hem yerleşik direksiyon için)
-    const wheelRot = -telemetry.steeringAngle * 1.65;
-    this.steeringWheel.rotation.z = wheelRot;
+    // Direksiyon dönüşü — ağırlıklı hidrolik sönümleme ile ani sıçramasız akıcı simit hareketi
+    const targetWheelRot = -telemetry.steeringAngle * 1.38;
+    this.wheelRotSmoothed += (targetWheelRot - this.wheelRotSmoothed) * (1 - Math.exp(-9.5 * dt));
+    this.steeringWheel.rotation.z = this.wheelRotSmoothed;
     if (this.steeringWheelNode) {
-      this.steeringWheelNode.rotation.z = wheelRot;
+      this.steeringWheelNode.rotation.z = this.wheelRotSmoothed;
     }
     if (this.externalGlbRoot) {
       this.proceduralInterior.visible = false;

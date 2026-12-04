@@ -170,6 +170,9 @@ async function bootstrap(): Promise<void> {
         cameraLook.setEnabled(true);
       }
     },
+    onNotice: (message) => {
+      hud.showSeatNotice(message);
+    },
   });
 
   const hud = new InteractionHUD(hudRoot, bus, network, {

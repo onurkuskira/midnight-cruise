@@ -16,19 +16,19 @@ export class CockpitLighting {
    * Kabin içi sıcak ve loş gece aydınlatmasını araca bağlar.
    */
   attachCabinLights(root: THREE.Group, driverX: number): void {
-    // 1. Yumuşak sıcak tavan kabin ışığı (deri ve ahşap dokuyu dengeli aydınlatır)
-    const domeFill = new THREE.PointLight(0xffe0bd, 0.78, 3.8, 1.5);
-    domeFill.position.set(0, 1.46, 0.16);
+    // 1. Sıcak, loş kabin ışığı (konyak deri & ceviz ahşaba sinematik derinlik verir, grileştirmez)
+    const domeFill = new THREE.PointLight(0xffd2a0, 0.66, 3.6, 1.55);
+    domeFill.position.set(0, 1.44, 0.14);
     root.add(domeFill);
 
-    // 2. Orta konsol & Spotify albüm kapağından beslenen hafif dinamik ambiyans ışığı
-    const consoleAccent = new THREE.PointLight(0xc084fc, 0.36, 1.9, 1.75);
+    // 2. Orta konsol & Spotify albüm kapağından beslenen sıcak dinamik ambiyans ışığı
+    const consoleAccent = new THREE.PointLight(0xc084fc, 0.42, 2.0, 1.7);
     consoleAccent.position.set(0.0, 0.96, -0.14);
     root.add(consoleAccent);
     this.consoleAccentLight = consoleAccent;
 
-    // 3. Sürücü direksiyon simidi üstüne ince ambiyans vurgusu
-    const wheelRimLight = new THREE.PointLight(0xa78bfa, 0.18, 0.95, 1.95);
+    // 3. Sürücü direksiyon simidi & krom kadran kenarına ince ambiyans vurgusu
+    const wheelRimLight = new THREE.PointLight(0xb8a3ff, 0.22, 1.0, 1.9);
     wheelRimLight.position.set(driverX, 1.06, -0.22);
     root.add(wheelRimLight);
     this.wheelRimLight = wheelRimLight;

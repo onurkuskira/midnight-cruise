@@ -95,6 +95,8 @@ export interface RoomMusicState {
   isPlaying: boolean;
   positionMs: number;
   updatedAtServerMs: number;
+  carplayEditorId: string | null;
+  carplayEditorName: string | null;
 }
 
 export interface RoomState {
@@ -144,7 +146,8 @@ export type ClientMessage =
   | { type: 'music_queue_add'; track: SpotifyTrackMeta }
   | { type: 'music_toggle_pause' }
   | { type: 'music_next' }
-  | { type: 'music_seek'; positionMs: number };
+  | { type: 'music_seek'; positionMs: number }
+  | { type: 'music_carplay_lock'; open: boolean };
 
 export type ServerMessage =
   | { type: 'room_joined'; playerId: string; state: RoomState; serverNow?: number }

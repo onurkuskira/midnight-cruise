@@ -31,10 +31,12 @@ interface RoomEntry {
   sockets: Map<string, WebSocket>;
   lastClockTickMs: number;
   pendingDriverTransfer: PendingDriverTransfer | null;
+  carplayLockAtMs: number;
 }
 
 const HOURS_PER_SECOND = 1 / 48; // 1 oyun saati ≈ 48 saniye (tam 24 saat ≈ 19 dk)
 const DRIVER_TRANSFER_TTL_MS = 15000;
+const CARPLAY_LOCK_TTL_MS = 90000;
 const MAX_ROOMS = 50;
 const MAX_QUEUE_LENGTH = 30;
 
@@ -143,6 +145,7 @@ export class RoomManager {
       sockets,
       lastClockTickMs: now,
       pendingDriverTransfer: null,
+      carplayLockAtMs: 0,
     });
     this.socketToSession.set(socket, { roomCode, playerId });
 
@@ -471,6 +474,44 @@ export class RoomManager {
     this.broadcast(ctx.room, { type: 'music_update', music: m, serverNow: now });
   }
 
+  handleCarplayLock(socket: WebSocket, open: boolean): void {
+    const ctx = this.getContext(socket);
+    if (!ctx) return;
+    const { room, playerId } = ctx;
+    const player = room.state.players[playerId];
+    if (!player) return;
+
+    const now = Date.now();
+    const m = room.state.music;
+
+    if (!open) {
+      if (m.carplayEditorId === playerId) {
+        m.carplayEditorId = null;
+        m.carplayEditorName = null;
+        room.carplayLockAtMs = 0;
+        this.broadcast(room, { type: 'music_update', music: m, serverNow: now });
+      }
+      return;
+    }
+
+    // Başkası aktif olarak CarPlay ekranını kullanıyorsa (ve 90 sn zaman aşımına uğramadıysa) engelle
+    const lockExpired = room.carplayLockAtMs > 0 && now - room.carplayLockAtMs > CARPLAY_LOCK_TTL_MS;
+    const holderStillInRoom = Boolean(m.carplayEditorId && room.state.players[m.carplayEditorId]);
+    if (m.carplayEditorId && m.carplayEditorId !== playerId && holderStillInRoom && !lockExpired) {
+      this.send(socket, {
+        type: 'seat_notice',
+        message: `${m.carplayEditorName || 'Başka bir oyuncu'} şu an CarPlay ekranını kullanıyor. Kapatınca açabilirsin.`,
+      });
+      this.send(socket, { type: 'music_update', music: m, serverNow: now });
+      return;
+    }
+
+    m.carplayEditorId = playerId;
+    m.carplayEditorName = player.name;
+    room.carplayLockAtMs = now;
+    this.broadcast(room, { type: 'music_update', music: m, serverNow: now });
+  }
+
   private advanceRoomMusic(room: RoomEntry, now: number): void {
     const m = room.state.music;
     const next = m.queue.shift() ?? null;
@@ -531,6 +572,14 @@ export class RoomManager {
         room.state.driverId === session.playerId)
     ) {
       room.pendingDriverTransfer = null;
+    }
+
+    // CarPlay kilidini tutan oyuncu ayrıldıysa kilidi anında serbest bırak
+    if (room.state.music.carplayEditorId === session.playerId) {
+      room.state.music.carplayEditorId = null;
+      room.state.music.carplayEditorName = null;
+      room.carplayLockAtMs = 0;
+      this.broadcast(room, { type: 'music_update', music: room.state.music, serverNow: Date.now() });
     }
 
     // Sürücü ayrıldıysa ilk kalan oyuncuyu direksiyona al

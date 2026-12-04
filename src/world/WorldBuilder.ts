@@ -265,31 +265,42 @@ export class WorldBuilder {
       }
     }
 
-    // Her karede en fazla 1 yeni chunk üret (80 m'de bir tek karelik senkron takılmayı önler!)
+    // Her karede en fazla 1 yeni chunk üret (80 m'de bir tek karelik senkron takılmayı önler).
+    // Odaya geç katılım / ani konum atlamasında boşluk oluşmaması için eksik > 4 ise 3'e kadar hızlandır.
+    let missingCount = 0;
+    for (let idx = minChunk; idx <= maxChunk; idx++) {
+      if (!this.chunks.has(idx)) missingCount++;
+    }
+    const frameBudget = missingCount > 4 ? Math.max(maxChunksPerFrame, 3) : maxChunksPerFrame;
+
     let createdThisFrame = 0;
     for (let idx = minChunk; idx <= maxChunk; idx++) {
       if (!this.chunks.has(idx)) {
         const autoRestStop = this.isAutoRestStopChunk(idx);
         this.createChunk(idx, autoRestStop);
         createdThisFrame += 1;
-        if (createdThisFrame >= maxChunksPerFrame) {
+        if (createdThisFrame >= frameBudget) {
           break;
         }
       }
     }
 
     const activeZone = this.director.getInfoAtS(currentS);
-    const inMountain = activeZone.biome === 'mountain';
+    const hideWater =
+      activeZone.biome === 'mountain' ||
+      activeZone.feature === 'underpass' ||
+      activeZone.feature === 'mountain_tunnel';
     const currentRoadY = this.spline.sampleAt(currentS).position.y;
 
-    this.waterMesh.visible = !inMountain;
+    this.waterMesh.visible = !hideWater;
     this.waterMesh.position.x = cameraWorldPos.x;
     this.waterMesh.position.z = cameraWorldPos.z;
-    // Deniz seviyesini sahil rıhtımının tam altında tut (göze canlı yansıma, asla yolun üstüne çıkmaz)
-    this.waterMesh.position.y = Math.min(1.6, currentRoadY - 2.35);
+    // Deniz seviyesini daima yol kotunun güvenle altında tut (alt geçit/çukurlarda asfalt üstüne taşma sıfır)
+    this.waterMesh.position.y = Math.min(1.4, currentRoadY - 3.2);
 
-    // Şehir ve sahil palmiyeli bölgelerde mor alacakaranlık silüetini göster; dağ/orman derinliğinde gizle
-    this.skylineGroup.visible = activeZone.natureFactor < 0.58;
+    // Şehir ve sahil palmiyeli bölgelerde mor alacakaranlık silüetini göster; dağ/orman ve tünellerde gizle
+    this.skylineGroup.visible =
+      activeZone.natureFactor < 0.62 && activeZone.feature !== 'mountain_tunnel';
     this.skylineGroup.position.set(cameraWorldPos.x, 0, cameraWorldPos.z);
     this.searchlight.rotation.z = 0.56 + Math.sin(elapsed * 0.25) * 0.1;
   }
@@ -586,7 +597,7 @@ export class WorldBuilder {
         false,
         false,
         Math.max(0.6, zone.cityDensity),
-        11.5,
+        15.5,
       );
       this.group.add(chunkGroup);
       this.chunks.set(index, { index, startS, group: chunkGroup, hasRestStop: false });
@@ -986,9 +997,11 @@ export class WorldBuilder {
     const uvs: number[] = [];
     const indices: number[] = [];
 
+    // 80m chunk sınırlarında tepe/virajlarda ince çizgi (seam) kalmaması için +0.18m temiz bindirme
+    const overlapLen = length + 0.18;
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
-      const s = startS + t * length;
+      const s = startS + t * overlapLen;
       const sample = this.spline.sampleAt(s);
 
       const pL = sample.position
@@ -1676,7 +1689,10 @@ export class WorldBuilder {
   private disposeChunk(chunk: WorldChunk): void {
     this.group.remove(chunk.group);
     chunk.group.traverse((obj) => {
-      if (obj instanceof THREE.Mesh && !(obj instanceof THREE.InstancedMesh) && obj.geometry) {
+      if (obj instanceof THREE.InstancedMesh) {
+        // Paylaşımlı geometriyi koru ama her chunk'ın kendi GPU instanceMatrix tamponunu serbest bırak!
+        obj.dispose();
+      } else if (obj instanceof THREE.Mesh && obj.geometry) {
         if (!obj.geometry.userData?.shared) {
           obj.geometry.dispose();
         }

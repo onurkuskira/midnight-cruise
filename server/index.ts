@@ -260,6 +260,9 @@ wss.on('connection', (socket) => {
         case 'music_seek':
           rooms.handleMusicSeek(socket, msg.positionMs);
           break;
+        case 'music_carplay_lock':
+          rooms.handleCarplayLock(socket, Boolean(msg.open));
+          break;
         case 'rest_stop_toggle':
           break;
       }

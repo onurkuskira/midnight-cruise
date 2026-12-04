@@ -13,6 +13,7 @@ export class TransitionStructures {
   private readonly darkConcreteMat: THREE.MeshStandardMaterial;
   private readonly plazaAsphaltMat: THREE.MeshStandardMaterial;
   private readonly steelMat: THREE.MeshStandardMaterial;
+  private readonly turfMat: THREE.MeshStandardMaterial;
   private readonly hazardMat: THREE.MeshBasicMaterial;
   private readonly tunnelLightMat: THREE.MeshBasicMaterial;
   private readonly curbGlowMat: THREE.MeshBasicMaterial;
@@ -41,6 +42,10 @@ export class TransitionStructures {
       color: 0x3a4352,
       roughness: 0.45,
       metalness: 0.65,
+    });
+    this.turfMat = new THREE.MeshStandardMaterial({
+      color: 0x263428,
+      roughness: 0.95,
     });
     this.hazardMat = new THREE.MeshBasicMaterial({
       map: this.createHazardTexture(),
@@ -107,7 +112,7 @@ export class TransitionStructures {
 
       const turf = new THREE.Mesh(
         new THREE.CylinderGeometry(3.8, 4.0, 0.22, 20),
-        new THREE.MeshStandardMaterial({ color: 0x263428, roughness: 0.95 }),
+        this.turfMat,
       );
       turf.position.y = 0.34;
       island.add(turf);

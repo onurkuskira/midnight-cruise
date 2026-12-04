@@ -367,11 +367,25 @@ export class VehicleController {
       desiredSteer = Math.max(-0.85, Math.min(0.85, -yawErr * 2.4));
     }
 
-    const steerRate = desiredSteer !== 0 ? 4.4 : 5.6 + speedNorm * 4.2;
-    this.steerInputSmoothed += (desiredSteer - this.steerInputSmoothed) * Math.min(1, dt * steerRate);
+    // Ağırbaşlı, hidrolik Grand Tourer direksiyon eğrisi:
+    // - Hafif A/D dokunuşları ani savurma yapmaz, yumuşak şerit değiştirir (kübik+lineer progresif eğri).
+    // - Yüksek hızda direksiyon ağırlaşır ve kendini yumuşakça toplar.
+    const steerRate =
+      desiredSteer !== 0
+        ? Math.max(1.25, 2.05 - speedNorm * 0.65)
+        : 3.1 + speedNorm * 2.1;
+    const steerAlpha = 1 - Math.exp(-steerRate * dt);
+    this.steerInputSmoothed += (desiredSteer - this.steerInputSmoothed) * steerAlpha;
+    if (desiredSteer === 0 && Math.abs(this.steerInputSmoothed) < 0.002) {
+      this.steerInputSmoothed = 0;
+    }
 
-    const maxWheelRad = 0.34 - speedNorm * 0.22;
-    const wheelAngle = this.steerInputSmoothed * maxWheelRad;
+    const absS = Math.abs(this.steerInputSmoothed);
+    const progressiveSteer =
+      Math.sign(this.steerInputSmoothed) * (0.38 * absS + 0.62 * absS * absS);
+
+    const maxWheelRad = 0.25 - speedNorm * 0.165;
+    const wheelAngle = progressiveSteer * maxWheelRad;
     this.telemetry.steeringAngle = this.steerInputSmoothed;
 
     const metersPerSec = this.telemetry.speedKmh / 3.6;

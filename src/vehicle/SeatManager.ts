@@ -8,6 +8,7 @@ import type {
   SteeringSide,
   VehicleTelemetry,
 } from '../shared/types.ts';
+import { createRayBanAviatorMesh } from './RayBanAviator.ts';
 
 interface CharacterRig {
   group: THREE.Group;
@@ -177,9 +178,11 @@ export class SeatManager {
       let targetPitch = avatar.targetPitch;
 
       if (avatar.isAmbientNpc) {
-        const p = elapsed * 0.4 + avatar.phaseOffset;
-        targetYaw = Math.sin(p) * 0.32 + Math.sin(p * 0.43) * 0.14;
-        targetPitch = Math.sin(elapsed * 2.1 + avatar.phaseOffset) * 0.03 + 0.02;
+        const p = elapsed * 0.34 + avatar.phaseOffset;
+        // Viraj yönüne doğal bakış + sakin gece sürüşü ritmi (robotik sallanma yok)
+        const curveGlance = -telemetry.steeringAngle * 0.24;
+        targetYaw = curveGlance + Math.sin(p) * 0.22 + Math.sin(p * 0.41) * 0.12;
+        targetPitch = Math.sin(elapsed * 2.4 + avatar.phaseOffset) * 0.025 + 0.015;
       }
 
       avatar.head.rotation.order = 'YXZ';
@@ -188,13 +191,12 @@ export class SeatManager {
 
       // Blender modelinde kollar varsayılan olarak öne (diz üstüne) doğal eğik pozisyondadır!
       if (avatar.isDriverPose) {
-        // Direksiyonu tutmak için kolları nazikçe ileri/yukarı kaldır (+X öne-yukarı kaldırır)
-        avatar.leftArm.rotation.x = 0.46 + telemetry.steeringAngle * 0.14;
-        avatar.rightArm.rotation.x = 0.44 - telemetry.steeringAngle * 0.14;
+        avatar.leftArm.rotation.x = 0.44 + telemetry.steeringAngle * 0.12;
+        avatar.rightArm.rotation.x = 0.42 - telemetry.steeringAngle * 0.12;
       } else {
-        const chillBreath = Math.sin(elapsed * 1.4 + avatar.phaseOffset) * 0.02;
-        avatar.leftArm.rotation.x = chillBreath;
-        avatar.rightArm.rotation.x = -chillBreath;
+        const chillBreath = Math.sin(elapsed * 1.2 + avatar.phaseOffset) * 0.016;
+        avatar.leftArm.rotation.x = 0.06 + chillBreath;
+        avatar.rightArm.rotation.x = 0.06 - chillBreath;
       }
 
       avatar.sunglasses.visible = Boolean(
@@ -324,14 +326,18 @@ export class SeatManager {
     const group = new THREE.Group();
     const model = this.glbTemplate!.clone(true);
 
-    const jacketTone = new THREE.Color(colorHex)
-      .multiplyScalar(0.42)
-      .lerp(new THREE.Color(0x1b202b), 0.48);
-    const hairTone = id.includes('ece')
-      ? new THREE.Color(0x3e2418)
-      : id.includes('kaan')
-        ? new THREE.Color(0x1f1916)
-        : new THREE.Color(0x131112);
+    // Her yolcu / NPC için özgün gece sokak stili kıyafet, saç ve sıcak cilt kalibrasyonu
+    const styleHash = Array.from(id).reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+    const jacketPalettes = [0x4b1d2b, 0x263348, 0x23352a, 0x615241, 0x332645];
+    const shirtPalettes = [0xe8dfd1, 0xd8dee9, 0x1e222b, 0xcdbca8, 0x2a2f3a];
+    const hairPalettes = [0x2c1b12, 0x171412, 0x452a18, 0x1e1b1e, 0x3b281c];
+
+    const jacketTone = new THREE.Color(jacketPalettes[styleHash % jacketPalettes.length]).lerp(
+      new THREE.Color(colorHex),
+      0.22,
+    );
+    const shirtTone = new THREE.Color(shirtPalettes[styleHash % shirtPalettes.length]);
+    const hairTone = new THREE.Color(hairPalettes[styleHash % hairPalettes.length]);
 
     model.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh)) return;
@@ -339,11 +345,18 @@ export class SeatManager {
       if (srcMat instanceof THREE.MeshStandardMaterial) {
         const cloned = srcMat.clone();
         cloned.fog = false;
-        cloned.envMapIntensity = 0.45;
+        cloned.envMapIntensity = 0.55;
         if (cloned.name === 'JacketMat') {
           cloned.color.copy(jacketTone);
+          cloned.roughness = 0.78;
+        } else if (cloned.name === 'ShirtMat') {
+          cloned.color.copy(shirtTone);
+          cloned.roughness = 0.86;
         } else if (cloned.name === 'HairMat') {
           cloned.color.copy(hairTone);
+          cloned.roughness = 0.62;
+        } else if (cloned.name === 'SkinMat') {
+          cloned.roughness = 0.54;
         }
         obj.material = cloned;
       }
@@ -354,7 +367,20 @@ export class SeatManager {
     const head = model.getObjectByName('HeadPivot') ?? new THREE.Group();
     const leftArm = model.getObjectByName('LeftArmPivot') ?? new THREE.Group();
     const rightArm = model.getObjectByName('RightArmPivot') ?? new THREE.Group();
-    const sunglasses = model.getObjectByName('SunglassesMesh') ?? new THREE.Group();
+
+    // Eski kaba gözlük mesh'ini gizle; yerine tam burun köprüsüne oturan 3B Ray-Ban Pilot Aviator tak!
+    const legacyGlasses = model.getObjectByName('SunglassesMesh');
+    const aviator = createRayBanAviatorMesh(1.12);
+    if (legacyGlasses) {
+      legacyGlasses.visible = false;
+      aviator.position.copy(legacyGlasses.position);
+      aviator.rotation.copy(legacyGlasses.rotation);
+      (legacyGlasses.parent ?? head).add(aviator);
+    } else {
+      aviator.position.set(0, 0.085, -0.105);
+      head.add(aviator);
+    }
+    const sunglasses: THREE.Object3D = aviator;
     sunglasses.visible = false;
 
     const badge = this.createSpotifyNameTagSprite(name, colorHex);
