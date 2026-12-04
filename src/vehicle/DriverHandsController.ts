@@ -46,6 +46,8 @@ export class DriverHandsController {
 
   private readonly leftArmRig: IkArmRig;
   private readonly rightArmRig: IkArmRig;
+  private leftWristSocket: THREE.Object3D | null = null;
+  private rightWristSocket: THREE.Object3D | null = null;
 
   private steeringSide: SteeringSide = 'left';
   private localSeat: SeatId = 'front-left';
@@ -61,6 +63,7 @@ export class DriverHandsController {
   private readonly tmpLeftShoulder = new THREE.Vector3();
   private readonly tmpLeftWristWorld = new THREE.Vector3();
   private readonly tmpLeftWristLocal = new THREE.Vector3();
+  private readonly tmpRightWristWorld = new THREE.Vector3();
   private readonly tmpRightWristLocal = new THREE.Vector3();
   private readonly tmpDir = new THREE.Vector3();
   private readonly tmpElbow = new THREE.Vector3();
@@ -78,15 +81,15 @@ export class DriverHandsController {
     fog: false,
   });
   private readonly sleeveMat = new THREE.MeshStandardMaterial({
-    color: 0x1a1f2b,
-    roughness: 0.84,
-    metalness: 0.05,
+    color: 0x1a1e28,
+    roughness: 0.86,
+    metalness: 0.03,
     fog: false,
   });
   private readonly cuffMat = new THREE.MeshStandardMaterial({
-    color: 0x262d3d,
-    roughness: 0.72,
-    metalness: 0.08,
+    color: 0x1a1e28,
+    roughness: 0.84,
+    metalness: 0.04,
     fog: false,
   });
 
@@ -104,11 +107,11 @@ export class DriverHandsController {
 
   private createIkArmRig(): IkArmRig {
     const root = new THREE.Group();
-    // Birim uzunluklu silindirler (Y ekseni boyunca 1m) -> her karede omuz-dirsek-bilek arasına gerilir
-    const upperGeo = new THREE.CylinderGeometry(0.044, 0.052, 1.0, 12);
-    const forearmGeo = new THREE.CylinderGeometry(0.032, 0.043, 1.0, 12);
-    const elbowGeo = new THREE.SphereGeometry(0.044, 12, 10);
-    const cuffGeo = new THREE.CylinderGeometry(0.035, 0.036, 0.042, 12);
+    // Birim uzunluklu konik ceket kolu (Y ekseni boyunca 1m) -> omuz-dirsek-bilek arasına kesintisiz bağlanır
+    const upperGeo = new THREE.CylinderGeometry(0.045, 0.054, 1.0, 14);
+    const forearmGeo = new THREE.CylinderGeometry(0.035, 0.045, 1.0, 14);
+    const elbowGeo = new THREE.SphereGeometry(0.045, 12, 10);
+    const cuffGeo = new THREE.SphereGeometry(0.035, 12, 10);
 
     const upperMesh = new THREE.Mesh(upperGeo, this.sleeveMat);
     const elbowMesh = new THREE.Mesh(elbowGeo, this.sleeveMat);
@@ -134,20 +137,47 @@ export class DriverHandsController {
     };
 
     try {
-      const [leftGltf, rightGltf] = await Promise.all([
+      const [leftGltf, rightGltf, aviatorGltf] = await Promise.all([
         this.gltfLoader.loadAsync('/assets/models/driver_hand_left.glb'),
         this.gltfLoader.loadAsync('/assets/models/driver_hand_right.glb'),
+        this.gltfLoader.loadAsync('/assets/models/rayban_aviator.glb').catch(() => null),
       ]);
 
       calibrate(leftGltf.scene);
       this.leftHandSlot.clear();
       this.leftHandSlot.add(leftGltf.scene);
+      this.leftWristSocket = leftGltf.scene.getObjectByName('LeftWristSocket') ?? null;
 
       calibrate(rightGltf.scene);
       this.rightHandSlot.clear();
       this.rightHandSlot.add(rightGltf.scene);
+      this.rightWristSocket = rightGltf.scene.getObjectByName('RightWristSocket') ?? null;
+
+      if (aviatorGltf) {
+        aviatorGltf.scene.traverse((obj) => {
+          if (!(obj instanceof THREE.Mesh)) return;
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const m of mats) {
+            if (m instanceof THREE.MeshStandardMaterial) {
+              m.fog = false;
+              if (m.name === 'AviatorLensMat') {
+                m.transparent = true;
+                m.opacity = 0.84;
+                m.roughness = 0.06;
+                m.metalness = 0.34;
+                m.envMapIntensity = 1.35;
+              } else if (m.name === 'AviatorGoldMat') {
+                m.envMapIntensity = 1.4;
+              }
+            }
+          }
+        });
+        aviatorGltf.scene.scale.setScalar(1.06);
+        this.heldSunglasses.clear();
+        this.heldSunglasses.add(aviatorGltf.scene);
+      }
     } catch {
-      // GLB yüklenemezse yedek eller korunur
+      // GLB yüklenemezse yedek eller ve gözlük korunur
     }
   }
 
@@ -229,13 +259,16 @@ export class DriverHandsController {
 
     const eye = SEAT_EYE_POSITIONS[this.localSeat];
 
-    // 1. Sol IK kol (sürücünün sol omzundan direksiyonla dönen sol bileğe kesintisiz ceket kolu!)
+    // 1. Sol IK kol (sürücünün sol omzundan Blender'daki LeftWristSocket noktasına sıfır kesikle bağlanır!)
     if (showLeft && this.steeringWheel) {
       this.cockpitRoot.updateMatrixWorld(true);
-      // Sol bilek noktası: leftHandMount'ın hafif gerisi (+Z bileğe doğru)
-      this.tmpLeftWristWorld.set(-0.02, -0.02, 0.08);
-      this.leftHandMount.localToWorld(this.tmpLeftWristWorld);
       this.tmpInvCockpit.copy(this.cockpitRoot.matrixWorld).invert();
+      if (this.leftWristSocket) {
+        this.leftWristSocket.getWorldPosition(this.tmpLeftWristWorld);
+      } else {
+        this.tmpLeftWristWorld.set(-0.074, -0.086, 0.143);
+        this.leftHandMount.localToWorld(this.tmpLeftWristWorld);
+      }
       this.tmpLeftWristLocal.copy(this.tmpLeftWristWorld).applyMatrix4(this.tmpInvCockpit);
 
       this.tmpLeftShoulder.set(eye.x - 0.21, eye.y - 0.28, eye.z + 0.09);
@@ -327,16 +360,25 @@ export class DriverHandsController {
     this.rightHandRoot.position.copy(this.currentHandPos);
     this.heldSunglasses.visible = showHeldGlasses;
 
-    // 2. Sağ el yönelimi ve sağ IK kol (sağ omuz -> dirsek -> sağ bilek tam bağlı!)
+    // 2. Sağ el yönelimi ve sağ IK kol (sağ omuz -> dirsek -> Blender RightWristSocket tam bağlı!)
     this.tmpShoulder.set(eye.x + 0.21, eye.y - 0.28, eye.z + 0.09);
     this.tmpDir.subVectors(this.tmpShoulder, this.currentHandPos);
     const yawBack = Math.atan2(this.tmpDir.x, this.tmpDir.z);
     this.rightHandRoot.rotation.set(targetPitch, yawBack * 0.42, targetRoll);
 
-    // Sağ bileği elin hafif arkasına bağla (kesik kol kenarını tamamen kapatır)
-    this.tmpRightWristLocal
-      .copy(this.currentHandPos)
-      .addScaledVector(this.tmpDir.normalize(), 0.065);
+    this.rightHandRoot.updateMatrixWorld(true);
+    if (!showLeft) {
+      this.cockpitRoot.updateMatrixWorld(true);
+      this.tmpInvCockpit.copy(this.cockpitRoot.matrixWorld).invert();
+    }
+    if (this.rightWristSocket) {
+      this.rightWristSocket.getWorldPosition(this.tmpRightWristWorld);
+      this.tmpRightWristLocal.copy(this.tmpRightWristWorld).applyMatrix4(this.tmpInvCockpit);
+    } else {
+      this.tmpRightWristLocal
+        .copy(this.currentHandPos)
+        .addScaledVector(this.tmpDir.normalize(), 0.125);
+    }
     this.solveTwoBoneArm(this.rightArmRig, this.tmpShoulder, this.tmpRightWristLocal, 1);
   }
 
@@ -382,11 +424,8 @@ export class DriverHandsController {
     rig.elbowMesh.position.copy(this.tmpElbow);
     this.placeCylinderBetween(rig.forearmMesh, this.tmpElbow, wrist);
 
-    // Bilek manşetini bileğin tam girişine hizala
-    this.tmpDir.subVectors(wrist, this.tmpElbow).normalize();
-    rig.cuffMesh.position.copy(wrist).addScaledVector(this.tmpDir, -0.02);
-    this.tmpQuat.setFromUnitVectors(this.tmpUp, this.tmpDir);
-    rig.cuffMesh.quaternion.copy(this.tmpQuat);
+    // Bilek eklemini Blender ceket manşetinin tam içine oturt (sıfır yarık)
+    rig.cuffMesh.position.copy(wrist);
   }
 
   private placeCylinderBetween(mesh: THREE.Mesh, a: THREE.Vector3, b: THREE.Vector3): void {

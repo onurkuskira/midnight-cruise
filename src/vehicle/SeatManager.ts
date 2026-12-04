@@ -357,6 +357,14 @@ export class SeatManager {
           cloned.roughness = 0.62;
         } else if (cloned.name === 'SkinMat') {
           cloned.roughness = 0.54;
+        } else if (cloned.name === 'AviatorLensMat') {
+          cloned.transparent = true;
+          cloned.opacity = 0.84;
+          cloned.roughness = 0.06;
+          cloned.metalness = 0.34;
+          cloned.envMapIntensity = 1.35;
+        } else if (cloned.name === 'AviatorGoldMat') {
+          cloned.envMapIntensity = 1.4;
         }
         obj.material = cloned;
       }
@@ -368,19 +376,14 @@ export class SeatManager {
     const leftArm = model.getObjectByName('LeftArmPivot') ?? new THREE.Group();
     const rightArm = model.getObjectByName('RightArmPivot') ?? new THREE.Group();
 
-    // Eski kaba gözlük mesh'ini gizle; yerine tam burun köprüsüne oturan 3B Ray-Ban Pilot Aviator tak!
-    const legacyGlasses = model.getObjectByName('SunglassesMesh');
-    const aviator = createRayBanAviatorMesh(1.12);
-    if (legacyGlasses) {
-      legacyGlasses.visible = false;
-      aviator.position.copy(legacyGlasses.position);
-      aviator.rotation.copy(legacyGlasses.rotation);
-      (legacyGlasses.parent ?? head).add(aviator);
-    } else {
-      aviator.position.set(0, 0.085, -0.105);
+    // Blender 5.3.0'da doğrudan burun köprüsü ve kulaklara hizalı modellenen Ray-Ban RB3025 Pilot gözlüğünü kullan
+    let sunglasses: THREE.Object3D | undefined = model.getObjectByName('SunglassesMesh');
+    if (!sunglasses) {
+      const aviator = createRayBanAviatorMesh(1.12);
+      aviator.position.set(0, 0.124, -0.106);
       head.add(aviator);
+      sunglasses = aviator;
     }
-    const sunglasses: THREE.Object3D = aviator;
     sunglasses.visible = false;
 
     const badge = this.createSpotifyNameTagSprite(name, colorHex);

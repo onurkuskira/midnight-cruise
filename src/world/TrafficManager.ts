@@ -127,10 +127,7 @@ export class TrafficManager {
   private readonly playerHalfWidth = 0.98;
   private readonly playerHalfLength = 2.25;
 
-  // Gece trafiği için hafif, performans dostu paylaşımlı LED far/stop ve asfalt ışık konisi materyalleri
-  private readonly trafficHeadlightMat = new THREE.MeshBasicMaterial({ color: 0xfff4d6 });
-  private readonly trafficTaillightMat = new THREE.MeshBasicMaterial({ color: 0xff2838 });
-  private readonly trafficPlateMat = new THREE.MeshBasicMaterial({ color: 0xdfe6f2 });
+  // Gece trafiği için dinamik ışık kullanmayan (0 gölge yükü) yumuşak asfalt far/stop hüzmesi materyalleri
   private readonly trafficBeamMat: THREE.MeshBasicMaterial;
   private readonly trafficTailGlowMat: THREE.MeshBasicMaterial;
 
@@ -445,37 +442,16 @@ export class TrafficManager {
   }
 
   /**
-   * Performans modunda (Bloom kapalıyken) bile gece trafik araçlarını canlı ve modern gösteren
-   * keskin LED far/stop şeridi ve dinamik ışık kullanmayan (0 GPU gölge yükü) yumuşak asfalt hüzmesi.
+   * Blender GLB'de modellenen LED far, DRL ve stop barlarına ek olarak,
+   * 0 dinamik ışık yüküyle asfalta yumuşak ön far hüzmesi ve arka kızıl parıltı ekler.
    */
   private attachSleekNightLights(slot: THREE.Group, spec: TrafficModelSpec): void {
-    const hw = spec.halfWidth * 0.72;
     const hl = spec.halfLength;
-    const lightY = spec.type === 'suv' ? 0.74 : 0.62;
 
-    // Ön çift LED far + asfalt üstü yumuşak ışık hüzmesi (-Z aracın ileri yönü)
-    for (const side of [-1, 1] as const) {
-      const hlBar = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.07, 0.04), this.trafficHeadlightMat);
-      hlBar.position.set(side * hw, lightY, -hl - 0.01);
-      slot.add(hlBar);
-    }
-
-    const headPool = new THREE.Mesh(new THREE.PlaneGeometry(spec.halfWidth * 2.5, 7.5), this.trafficBeamMat);
+    const headPool = new THREE.Mesh(new THREE.PlaneGeometry(spec.halfWidth * 2.5, 7.6), this.trafficBeamMat);
     headPool.rotation.x = -Math.PI / 2;
     headPool.position.set(0, 0.04, -hl - 3.6);
     slot.add(headPool);
-
-    // Arka modern boydan boya kırmızı LED stop şeridi + plaka ışığı + asfalt kızıl yansıması
-    const tailBar = new THREE.Mesh(
-      new THREE.BoxGeometry(spec.halfWidth * 1.62, 0.065, 0.045),
-      this.trafficTaillightMat,
-    );
-    tailBar.position.set(0, lightY + 0.06, hl + 0.01);
-    slot.add(tailBar);
-
-    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.11, 0.02), this.trafficPlateMat);
-    plate.position.set(0, lightY - 0.16, hl + 0.015);
-    slot.add(plate);
 
     const tailPool = new THREE.Mesh(
       new THREE.PlaneGeometry(spec.halfWidth * 2.1, 3.4),

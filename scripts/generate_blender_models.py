@@ -221,59 +221,282 @@ def make_curved_tube(name, samples, mat, parent=None, segments=12, subsurf_level
     return obj
 
 
+def _add_closed_wire_loop(name, pts, radius, mat, parent, segs=8):
+    """Sweeps a smooth closed circular wire around a 3D loop of points (ideal for Ray-Ban Aviator rims)."""
+    bm = bmesh.new()
+    n = len(pts)
+    vecs = [Vector(p) for p in pts]
+    rings = []
+    for i in range(n):
+        p_prev = vecs[(i - 1) % n]
+        p_curr = vecs[i]
+        p_next = vecs[(i + 1) % n]
+        t = (p_next - p_prev)
+        if t.length < 1e-6:
+            t = Vector((1, 0, 0))
+        t.normalize()
+        ref = Vector((0, 1, 0)) if abs(t.y) < 0.85 else Vector((0, 0, 1))
+        u = t.cross(ref).normalized()
+        v = t.cross(u).normalized()
+        ring = []
+        for s in range(segs):
+            a = (s / segs) * math.tau
+            ring.append(bm.verts.new(p_curr + u * (math.cos(a) * radius) + v * (math.sin(a) * radius)))
+        rings.append(ring)
+    for i in range(n):
+        r0 = rings[i]
+        r1 = rings[(i + 1) % n]
+        for s in range(segs):
+            sn = (s + 1) % segs
+            bm.faces.new((r0[s], r0[sn], r1[sn], r1[s]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    obj = create_mesh_obj(name, bm, mat, parent)
+    for poly in obj.data.polygons:
+        poly.use_smooth = True
+    return obj
+
+
+def _add_curved_lens_mesh(name, pts, thickness, mat, parent):
+    """Builds a slightly curved, solid Subdivision-ready Ray-Ban teardrop lens from a 3D contour."""
+    bm = bmesh.new()
+    front_verts = []
+    back_verts = []
+    half_t = thickness * 0.5
+    c_front = Vector((0, 0, 0))
+    c_back = Vector((0, 0, 0))
+    for p in pts:
+        v = Vector(p)
+        vf = Vector((v.x, v.y + half_t, v.z))
+        vb = Vector((v.x, v.y - half_t, v.z))
+        front_verts.append(bm.verts.new(vf))
+        back_verts.append(bm.verts.new(vb))
+        c_front += vf
+        c_back += vb
+    n = len(pts)
+    c_front = c_front / n + Vector((0, 0.0022, 0))
+    c_back = c_back / n + Vector((0, 0.0012, 0))
+    cf_v = bm.verts.new(c_front)
+    cb_v = bm.verts.new(c_back)
+    for i in range(n):
+        inext = (i + 1) % n
+        bm.faces.new((front_verts[i], front_verts[inext], cf_v))
+        bm.faces.new((back_verts[inext], back_verts[i], cb_v))
+        bm.faces.new((front_verts[i], back_verts[i], back_verts[inext], front_verts[inext]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    obj = create_mesh_obj(name, bm, mat, parent)
+    smooth_subsurf(obj, levels=1)
+    return obj
+
+
+def build_rayban_aviator_group(name="SunglassesMesh", parent=None, location=(0, 0, 0), scale=1.0):
+    """
+    Authentic Ray-Ban RB3025 Pilot (Aviator) in Blender (+Y forward, +Z up):
+      - Teardrop G-15 dark green-smoke glossy polarized lenses with subtle wrap-around curvature
+      - Ultra-slim 18k gold tubular wire rims & iconic double bridge (brow bar + nose bridge)
+      - Silicone nose pads on fine gold wire arms
+      - Hinged gold temples sweeping back over the ears with dark tortoiseshell acetate tips
+    """
+    gold_mat = make_mat("AviatorGoldMat", (0.88, 0.72, 0.34), roughness=0.16, metallic=0.96)
+    lens_mat = make_mat("AviatorLensMat", (0.04, 0.11, 0.08), roughness=0.06, metallic=0.28, alpha=0.84)
+    pad_mat = make_mat("AviatorPadMat", (0.88, 0.86, 0.80), roughness=0.35, alpha=0.72)
+    tip_mat = make_mat("AviatorTipMat", (0.14, 0.07, 0.03), roughness=0.26, metallic=0.04)
+
+    sg_root = bpy.data.objects.new(name, None)
+    bpy.context.collection.objects.link(sg_root)
+    if parent is not None:
+        sg_root.parent = parent
+    sg_root.location = location
+    sg_root.scale = (scale, scale, scale)
+
+    # Classic Ray-Ban RB3025 teardrop contour in local lens space (u = outward from nose, v = up/down)
+    teardrop_uv = [
+        (-0.020,  0.0155),  # inner top (near bridge)
+        (-0.008,  0.0178),  # upper inner brow
+        ( 0.008,  0.0180),  # upper mid brow
+        ( 0.022,  0.0152),  # outer top brow
+        ( 0.029,  0.0092),  # temple hinge shoulder
+        ( 0.030, -0.0005),  # outer cheek curve
+        ( 0.026, -0.0125),  # lower outer teardrop belly
+        ( 0.018, -0.0218),  # bottom-outer drop
+        ( 0.006, -0.0246),  # lowest teardrop point
+        (-0.006, -0.0215),  # lower inner sweep
+        (-0.015, -0.0135),  # inner cheek taper
+        (-0.020, -0.0030),  # inner nose wall
+        (-0.022,  0.0075),  # inner nose upper
+    ]
+
+    for side, tag in [(-1, "L"), (1, "R")]:
+        cx = side * 0.0345
+        pts = []
+        for (u, v) in teardrop_uv:
+            px = cx + side * u
+            # Wrap-around curve hugging face contour (-Y toward cheeks at outer edge)
+            wrap_y = -0.0045 * ((abs(px) / 0.064) ** 2) + 0.0018 * (1.0 - abs(v) / 0.025)
+            pts.append((px, wrap_y, v))
+        if side < 0:
+            pts = list(reversed(pts))
+
+        _add_closed_wire_loop(f"AviatorRim_{tag}", pts, 0.00145, gold_mat, sg_root, segs=8)
+        _add_curved_lens_mesh(f"AviatorLens_{tag}", pts, 0.0016, lens_mat, sg_root)
+
+        # Fine gold nose-pad wire + silicone pad
+        make_curved_tube(
+            f"AviatorPadArm_{tag}",
+            [
+                ((side * 0.014, -0.001, 0.003), 0.0007, 0.0007),
+                ((side * 0.011, -0.006, -0.001), 0.0007, 0.0007),
+            ],
+            gold_mat,
+            sg_root,
+            segments=6,
+            subsurf_levels=0,
+        )
+        bpy.ops.mesh.primitive_uv_sphere_add(
+            segments=8, ring_count=6, radius=1.0, location=(side * 0.0095, -0.0075, -0.002)
+        )
+        pad = bpy.context.active_object
+        pad.name = f"AviatorNosePad_{tag}"
+        pad.scale = (0.0022, 0.0038, 0.0060)
+        pad.rotation_euler = (0.15, side * -0.35, 0.0)
+        bpy.ops.object.transform_apply(scale=True)
+        pad.data.materials.append(pad_mat)
+        pad.parent = sg_root
+
+        # Outer gold hinge endpiece + sleek gold temple sweeping back to ear
+        make_curved_tube(
+            f"AviatorTemple_{tag}",
+            [
+                ((side * 0.063, -0.004, 0.0095), 0.0017, 0.0017),
+                ((side * 0.069, -0.008, 0.0095), 0.0014, 0.0014),
+                ((side * 0.075, -0.042, 0.0085), 0.0011, 0.0013),
+                ((side * 0.077, -0.088, 0.0055), 0.0011, 0.0013),
+                ((side * 0.076, -0.105, 0.0020), 0.0012, 0.0014),
+            ],
+            gold_mat,
+            sg_root,
+            segments=8,
+            subsurf_levels=0,
+        )
+
+        # Tortoiseshell acetate ear tip curving down behind ear
+        make_curved_tube(
+            f"AviatorEarTip_{tag}",
+            [
+                ((side * 0.076, -0.103, 0.0022), 0.0019, 0.0023),
+                ((side * 0.075, -0.118, -0.0055), 0.0021, 0.0027),
+                ((side * 0.073, -0.128, -0.0175), 0.0020, 0.0025),
+                ((side * 0.072, -0.131, -0.0245), 0.0015, 0.0018),
+            ],
+            tip_mat,
+            sg_root,
+            segments=8,
+            subsurf_levels=1,
+        )
+
+    # Iconic Double Bridge: upper straight/gently arched brow bar + lower sculpted nose bridge
+    make_curved_tube(
+        "AviatorBrowBar",
+        [
+            ((-0.018, 0.0018, 0.0160), 0.0012, 0.0012),
+            ((-0.008, 0.0032, 0.0168), 0.0012, 0.0012),
+            (( 0.000, 0.0036, 0.0170), 0.0012, 0.0012),
+            (( 0.008, 0.0032, 0.0168), 0.0012, 0.0012),
+            (( 0.018, 0.0018, 0.0160), 0.0012, 0.0012),
+        ],
+        gold_mat,
+        sg_root,
+        segments=8,
+        subsurf_levels=0,
+    )
+    make_curved_tube(
+        "AviatorNoseBridge",
+        [
+            ((-0.015, 0.0008, 0.0072), 0.0011, 0.0011),
+            ((-0.007, 0.0026, 0.0094), 0.0011, 0.0011),
+            (( 0.000, 0.0032, 0.0102), 0.0011, 0.0011),
+            (( 0.007, 0.0026, 0.0094), 0.0011, 0.0011),
+            (( 0.015, 0.0008, 0.0072), 0.0011, 0.0011),
+        ],
+        gold_mat,
+        sg_root,
+        segments=8,
+        subsurf_levels=0,
+    )
+
+    return sg_root
+
+
+def build_rayban_aviator_glb():
+    """Exports standalone Blender-sculpted Ray-Ban RB3025 Pilot Aviator for first-person hand animation."""
+    reset_scene()
+    build_rayban_aviator_group("RayBanAviatorRoot", parent=None, location=(0, 0, 0), scale=1.0)
+    out_path = os.path.join(OUT_DIR, "rayban_aviator.glb")
+    bpy.ops.export_scene.gltf(
+        filepath=out_path,
+        export_format="GLB",
+        export_yup=True,
+        export_apply=True,
+        export_materials="EXPORT",
+    )
+    print(f"[Blender] Exported {out_path}")
+
+
 def build_character_seated_glb():
     """
-    Anatomically proportioned seated human character for a classic Cabrio.
-    Origin (0, 0, 0) = center of seat cushion under hips (Three.js y = 0.62).
+    Anatomically proportioned seated human character for a classic Cabrio (Blender 5.3.0 sculpted).
+    Origin (0, 0, 0) = center of seat cushion under hips (Three.js y = 0.60).
     Faces +Y in Blender -> -Z (forward) in Three.js!
     Named nodes for Three.js animation & tinting:
       - HeadPivot (rotates smoothly for look/head-bob)
-      - LeftArmPivot / RightArmPivot (pivots forward to steering wheel or relaxed lap)
+      - LeftArmPivot / RightArmPivot (connected shoulders + sculpted hands with fingers & thumb)
       - JacketMesh (material 'JacketMat' tinted per player)
+      - ShirtMesh (material 'ShirtMat' tinted per player)
       - HairMesh (material 'HairMat' tinted per player)
-      - SunglassesMesh (toggled when wearing sunglasses)
+      - SunglassesMesh (authentic Blender-sculpted Ray-Ban RB3025 Pilot Aviator)
     """
     reset_scene()
 
-    skin_mat = make_mat("SkinMat", (0.76, 0.56, 0.44), roughness=0.62)
-    jacket_mat = make_mat("JacketMat", (0.28, 0.24, 0.36), roughness=0.72, metallic=0.05)
+    skin_mat = make_mat("SkinMat", (0.76, 0.56, 0.44), roughness=0.58)
+    lip_mat = make_mat("LipMat", (0.64, 0.39, 0.34), roughness=0.46)
+    jacket_mat = make_mat("JacketMat", (0.26, 0.23, 0.34), roughness=0.72, metallic=0.06)
+    rib_mat = make_mat("JacketRibMat", (0.11, 0.12, 0.15), roughness=0.86, metallic=0.02)
+    zip_mat = make_mat("ZipperMetalMat", (0.78, 0.80, 0.84), roughness=0.24, metallic=0.92)
     shirt_mat = make_mat("ShirtMat", (0.88, 0.89, 0.92), roughness=0.82)
     pants_mat = make_mat("PantsMat", (0.12, 0.14, 0.19), roughness=0.86)
-    hair_mat = make_mat("HairMat", (0.14, 0.10, 0.08), roughness=0.78)
-    sunglass_mat = make_mat("SunglassMat", (0.03, 0.04, 0.06), roughness=0.12, metallic=0.85)
-    frame_mat = make_mat("FrameMat", (0.82, 0.72, 0.52), roughness=0.22, metallic=0.92)
-    eye_mat = make_mat("EyeMat", (0.08, 0.08, 0.1), roughness=0.2)
+    shoe_mat = make_mat("ShoeUpperMat", (0.10, 0.11, 0.14), roughness=0.72, metallic=0.04)
+    sole_mat = make_mat("ShoeSoleMat", (0.88, 0.88, 0.90), roughness=0.78)
+    hair_mat = make_mat("HairMat", (0.14, 0.10, 0.08), roughness=0.72)
+    sclera_mat = make_mat("EyeScleraMat", (0.90, 0.90, 0.92), roughness=0.22)
+    eye_mat = make_mat("EyeMat", (0.07, 0.06, 0.06), roughness=0.14)
 
     root = bpy.data.objects.new("CharacterRoot", None)
     bpy.context.collection.objects.link(root)
 
-    # 1. Seated Pelvis + Natural Thighs + Bent Knees & Shins resting ON the cushion (+Y forward)
-    pelvis = make_tapered_limb(
+    # 1. Seated Pelvis + Natural Thighs + Bent Knees, Shins & Low-Top Sneakers
+    make_tapered_limb(
         "PelvisMesh",
         [
             (0.0, -0.02, 0.01, 0.165, 0.125),
-            (0.0, 0.01, 0.075, 0.17, 0.13),
-            (0.0, -0.01, 0.14, 0.145, 0.11),
+            (0.0, 0.01, 0.075, 0.172, 0.132),
+            (0.0, -0.01, 0.14, 0.148, 0.112),
         ],
         pants_mat,
         root,
     )
 
     for side, tag in [(-1, "L"), (1, "R")]:
-        # Thigh resting horizontally forward along seat cushion (+Y = 0.04 -> +0.34)
         bm = bmesh.new()
         rings = []
         thigh_pts = [
-            (side * 0.088, 0.02, 0.065, 0.072, 0.066),
-            (side * 0.095, 0.18, 0.072, 0.064, 0.058),
-            (side * 0.102, 0.34, 0.062, 0.054, 0.052),
-            (side * 0.104, 0.37, -0.04, 0.048, 0.048),
-            (side * 0.105, 0.38, -0.22, 0.042, 0.042),
+            (side * 0.088, 0.02, 0.065, 0.074, 0.066),
+            (side * 0.095, 0.18, 0.072, 0.065, 0.059),
+            (side * 0.102, 0.34, 0.062, 0.055, 0.053),
+            (side * 0.104, 0.37, -0.04, 0.049, 0.049),
+            (side * 0.105, 0.38, -0.24, 0.042, 0.042),
         ]
-        segs = 10
+        segs = 12
         for idx, (cx, cy, cz, rx, rz) in enumerate(thigh_pts):
             ring = []
-            # Cross-section perpendicular to segment (approx XZ for thigh, XY for shin)
             if idx <= 2:
                 for s in range(segs):
                     a = (s / segs) * math.tau
@@ -293,179 +516,315 @@ def build_character_seated_glb():
         leg = create_mesh_obj(f"Leg_{tag}", bm, pants_mat, root)
         smooth_subsurf(leg, levels=1)
 
-    # 2. Tailored Torso & Leather/Bomber Jacket (slightly reclined against backrest -Y)
-    jacket = make_tapered_limb(
+        # Low-top sneaker at bottom of shin
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(side * 0.106, 0.435, -0.265))
+        shoe = bpy.context.active_object
+        shoe.name = f"SneakerUpper_{tag}"
+        shoe.scale = (0.088, 0.185, 0.056)
+        bpy.ops.object.transform_apply(scale=True)
+        shoe.data.materials.append(shoe_mat)
+        shoe.parent = root
+        smooth_bevel(shoe, width=0.018, segments=3)
+
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(side * 0.106, 0.435, -0.296))
+        sole = bpy.context.active_object
+        sole.name = f"SneakerSole_{tag}"
+        sole.scale = (0.092, 0.192, 0.022)
+        bpy.ops.object.transform_apply(scale=True)
+        sole.data.materials.append(sole_mat)
+        sole.parent = root
+        smooth_bevel(sole, width=0.008, segments=2)
+
+    # 2. Tailored Streetwear Bomber / Leather Jacket + Ribbed Hem + Collar + Zipper + Inner Crew-Neck
+    make_tapered_limb(
         "JacketMesh",
         [
-            (0.0, -0.02, 0.10, 0.148, 0.105),
-            (0.0, -0.03, 0.22, 0.155, 0.112),
-            (0.0, -0.04, 0.36, 0.185, 0.118),
-            (0.0, -0.05, 0.47, 0.205, 0.105),
-            (0.0, -0.06, 0.525, 0.145, 0.085),
+            (0.0, -0.02, 0.115, 0.150, 0.106),
+            (0.0, -0.03, 0.225, 0.160, 0.114),
+            (0.0, -0.04, 0.365, 0.192, 0.120),
+            (0.0, -0.05, 0.475, 0.214, 0.108),
+            (0.0, -0.06, 0.525, 0.152, 0.088),
         ],
         jacket_mat,
+        root,
+        segments=16,
+    )
+
+    # Ribbed bomber waistband & stand-up collar
+    make_tapered_limb(
+        "JacketWaistRib",
+        [
+            (0.0, -0.018, 0.095, 0.152, 0.108),
+            (0.0, -0.022, 0.130, 0.155, 0.111),
+        ],
+        rib_mat,
+        root,
+        segments=16,
+    )
+    make_tapered_limb(
+        "JacketCollarRib",
+        [
+            (0.0, -0.055, 0.505, 0.088, 0.082),
+            (0.0, -0.058, 0.548, 0.076, 0.074),
+        ],
+        rib_mat,
         root,
         segments=14,
     )
 
-    # Jacket collar & crisp white crew-neck inner tee
-    shirt = make_tapered_limb(
+    # Crisp crew-neck inner tee visible in front jacket V-opening
+    make_tapered_limb(
         "ShirtMesh",
         [
-            (0.0, -0.03, 0.34, 0.085, 0.095),
-            (0.0, -0.045, 0.50, 0.072, 0.082),
-            (0.0, -0.055, 0.545, 0.062, 0.068),
+            (0.0, 0.022, 0.22, 0.066, 0.072),
+            (0.0, 0.010, 0.38, 0.078, 0.086),
+            (0.0, -0.025, 0.50, 0.070, 0.082),
+            (0.0, -0.048, 0.548, 0.058, 0.064),
         ],
         shirt_mat,
         root,
-        segments=12,
+        segments=14,
     )
 
-    # Jacket sculpted lapels (left & right)
+    # Jacket sculpted front lapels & brushed metallic zipper edges
     for side, tag in [(-1, "L"), (1, "R")]:
-        bpy.ops.mesh.primitive_cube_add(size=1, location=(side * 0.082, 0.045, 0.455))
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(side * 0.076, 0.056, 0.435))
         lapel = bpy.context.active_object
         lapel.name = f"JacketLapel_{tag}"
-        lapel.scale = (0.045, 0.028, 0.095)
-        lapel.rotation_euler = (0.2, side * 0.28, side * -0.25)
+        lapel.scale = (0.042, 0.026, 0.14)
+        lapel.rotation_euler = (0.14, side * 0.18, side * -0.22)
         bpy.ops.object.transform_apply(scale=True)
         lapel.data.materials.append(jacket_mat)
         lapel.parent = root
         smooth_subsurf(lapel, levels=1)
 
-    # 3. Articulated Left & Right Arms (properly connected shoulders -> elbows -> forearms -> sculpted hands!)
-    # Pivot at shoulder (side * 0.205, -0.045, 0.465). Rest pose: gently forward onto thighs/knees (+Y)!
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(side * 0.048, 0.074, 0.315))
+        zip_edge = bpy.context.active_object
+        zip_edge.name = f"JacketZip_{tag}"
+        zip_edge.scale = (0.008, 0.008, 0.34)
+        zip_edge.rotation_euler = (0.10, side * 0.08, 0.0)
+        bpy.ops.object.transform_apply(scale=True)
+        zip_edge.data.materials.append(zip_mat)
+        zip_edge.parent = root
+
+    # 3. Seamless Articulated Left & Right Arms (Deltoid Shoulder Cap -> Sleeve -> Ribbed Cuff -> Sculpted Hand!)
     for side, tag in [(-1, "Left"), (1, "Right")]:
         arm_pivot = bpy.data.objects.new(f"{tag}ArmPivot", None)
         bpy.context.collection.objects.link(arm_pivot)
         arm_pivot.parent = root
-        arm_pivot.location = (side * 0.20, -0.045, 0.465)
+        arm_pivot.location = (side * 0.205, -0.045, 0.468)
 
-        # Continuous smooth sleeve from shoulder (0,0,0) down to elbow (side*0.03, 0.06, -0.22)
-        # and forward to wrist (-side*0.05, 0.26, -0.28)
-        bm = bmesh.new()
-        arm_path = [
-            (0.0, 0.0, 0.0, 0.058),
-            (side * 0.022, 0.025, -0.11, 0.048),
-            (side * 0.030, 0.065, -0.22, 0.045),  # elbow
-            (side * 0.005, 0.165, -0.265, 0.041),
-            (-side * 0.035, 0.265, -0.295, 0.033),  # wrist cuff
-        ]
-        rings = []
-        segs = 10
-        for idx, (px, py, pz, r) in enumerate(arm_path):
-            if idx < len(arm_path) - 1:
-                nxt = Vector(arm_path[idx + 1][:3]) - Vector((px, py, pz))
-            else:
-                nxt = Vector((px, py, pz)) - Vector(arm_path[idx - 1][:3])
-            tang = nxt.normalized()
-            up_ref = Vector((1, 0, 0)) if abs(tang.x) < 0.8 else Vector((0, 0, 1))
-            u = tang.cross(up_ref).normalized()
-            v = tang.cross(u).normalized()
-            ring = []
-            for s in range(segs):
-                a = (s / segs) * math.tau
-                pt = Vector((px, py, pz)) + u * (math.cos(a) * r) + v * (math.sin(a) * r)
-                ring.append(bm.verts.new(pt))
-            rings.append(ring)
-        for i in range(len(rings) - 1):
-            for s in range(segs):
-                sn = (s + 1) % segs
-                bm.faces.new((rings[i][s], rings[i][sn], rings[i + 1][sn], rings[i + 1][s]))
-        bm.faces.new(list(reversed(rings[0])))
-        bm.faces.new(rings[-1])
-        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-        sleeve = create_mesh_obj(f"JacketArm_{tag}", bm, jacket_mat, arm_pivot)
-        smooth_subsurf(sleeve, levels=1)
-
-        # Attached sculpted hand right at wrist end (-side*0.045, 0.305, -0.305)
-        bpy.ops.mesh.primitive_uv_sphere_add(
-            segments=12, ring_count=8, radius=1.0,
-            location=(-side * 0.048, 0.305, -0.305),
-        )
-        hand = bpy.context.active_object
-        hand.name = f"Hand_{tag}"
-        hand.scale = (0.034, 0.048, 0.022)
+        # Rounded deltoid shoulder cap hiding joint seam at any arm rotation angle
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=14, ring_count=10, radius=1.0, location=(-side * 0.012, 0.0, -0.005))
+        sh_cap = bpy.context.active_object
+        sh_cap.name = f"ShoulderCap_{tag}"
+        sh_cap.scale = (0.068, 0.068, 0.066)
         bpy.ops.object.transform_apply(scale=True)
-        hand.data.materials.append(skin_mat)
-        hand.parent = arm_pivot
-        smooth_subsurf(hand, levels=1)
+        sh_cap.data.materials.append(jacket_mat)
+        sh_cap.parent = arm_pivot
+        smooth_subsurf(sh_cap, levels=1)
 
-    # 4. Sculpted Neck + Anatomically Proportioned Head + Styled Hair + Sunglasses
+        # Continuous tapered bomber sleeve down to elbow and forward to wrist
+        make_curved_tube(
+            f"JacketArm_{tag}",
+            [
+                ((-side * 0.010, 0.000, 0.000), 0.062, 0.060),
+                (( side * 0.022, 0.028, -0.115), 0.052, 0.050),
+                (( side * 0.032, 0.072, -0.222), 0.047, 0.046),
+                (( side * 0.004, 0.172, -0.266), 0.042, 0.040),
+                ((-side * 0.036, 0.264, -0.292), 0.035, 0.033),
+            ],
+            jacket_mat,
+            arm_pivot,
+            segments=12,
+            subsurf_levels=1,
+        )
+
+        # Ribbed bomber wrist cuff
+        make_curved_tube(
+            f"JacketCuff_{tag}",
+            [
+                ((-side * 0.032, 0.254, -0.289), 0.036, 0.034),
+                ((-side * 0.042, 0.278, -0.296), 0.032, 0.030),
+            ],
+            rib_mat,
+            arm_pivot,
+            segments=12,
+            subsurf_levels=1,
+        )
+
+        # Sculpted wrist + anatomical palm + curled finger cluster + thumb (replaces potato sphere!)
+        make_curved_tube(
+            f"HandPalm_{tag}",
+            [
+                ((-side * 0.041, 0.274, -0.295), 0.024, 0.019),
+                ((-side * 0.046, 0.296, -0.300), 0.032, 0.016),
+                ((-side * 0.048, 0.324, -0.304), 0.034, 0.014),
+                ((-side * 0.048, 0.342, -0.312), 0.030, 0.011),
+            ],
+            skin_mat,
+            arm_pivot,
+            segments=12,
+            subsurf_levels=1,
+        )
+        # Curled relaxed fingers
+        for f_idx, f_off in enumerate([-0.020, -0.007, 0.007, 0.020]):
+            flen = 0.036 if f_idx in (1, 2) else (0.033 if f_idx == 0 else 0.027)
+            fx = -side * 0.048 + f_off
+            make_curved_tube(
+                f"HandFinger_{tag}_{f_idx}",
+                [
+                    ((fx, 0.336, -0.308), 0.0068, 0.0064),
+                    ((fx, 0.336 + flen * 0.65, -0.318), 0.0058, 0.0054),
+                    ((fx, 0.336 + flen, -0.332), 0.0046, 0.0044),
+                ],
+                skin_mat,
+                arm_pivot,
+                segments=6,
+                subsurf_levels=1,
+            )
+        # Opposable thumb tucked naturally inward
+        make_curved_tube(
+            f"HandThumb_{tag}",
+            [
+                ((-side * 0.048 - side * 0.024, 0.300, -0.304), 0.0095, 0.0085),
+                ((-side * 0.048 - side * 0.036, 0.320, -0.312), 0.0078, 0.0072),
+                ((-side * 0.048 - side * 0.034, 0.336, -0.318), 0.0062, 0.0058),
+            ],
+            skin_mat,
+            arm_pivot,
+            segments=6,
+            subsurf_levels=1,
+        )
+
+    # 4. Sculpted Neck + Anatomical Head & Facial Features + Layered Hair + Ray-Ban RB3025 Pilot!
     head_pivot = bpy.data.objects.new("HeadPivot", None)
     bpy.context.collection.objects.link(head_pivot)
     head_pivot.parent = root
     head_pivot.location = (0.0, -0.055, 0.565)
 
-    # Neck
+    # Sculpted neck
     make_tapered_limb(
         "NeckMesh",
         [
-            (0.0, 0.0, -0.045, 0.052, 0.050),
-            (0.0, 0.005, 0.025, 0.045, 0.045),
+            (0.0, 0.0, -0.048, 0.054, 0.052),
+            (0.0, 0.004, 0.005, 0.046, 0.046),
+            (0.0, 0.008, 0.045, 0.044, 0.044),
         ],
         skin_mat,
         head_pivot,
-        segments=12,
+        segments=14,
     )
 
-    # Sculpted oval head with jawline taper (slightly narrower chin, fuller cranium)
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=18, ring_count=12, radius=1.0, location=(0.0, 0.01, 0.115))
+    # Anatomically sculpted oval head with cheekbones, defined jawline, brow ridge & chin
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=16, radius=1.0, location=(0.0, 0.01, 0.118))
     head = bpy.context.active_object
     head.name = "HeadMesh"
-    head.scale = (0.088, 0.098, 0.112)
+    head.scale = (0.086, 0.098, 0.114)
     bpy.ops.object.transform_apply(scale=True)
-    # Taper lower jaw slightly for realistic human profile
     for v in head.data.vertices:
-        if v.co.z < 0.085:
-            t = max(0.0, (0.085 - v.co.z) / 0.10)
-            v.co.x *= 1.0 - t * 0.24
-            if v.co.y > 0:
-                v.co.y += t * 0.012
+        # Jawline & chin taper
+        if v.co.z < 0.095:
+            t = max(0.0, (0.095 - v.co.z) / 0.105)
+            v.co.x *= 1.0 - t * 0.28
+            if v.co.y > 0.01:
+                v.co.y += t * 0.014 * (1.0 - min(1.0, abs(v.co.x) / 0.06))
+        # Subtle brow ridge & eye-socket indentation
+        if v.co.y > 0.065 and 0.115 < v.co.z < 0.136 and 0.012 < abs(v.co.x) < 0.052:
+            v.co.y -= 0.005
+        if v.co.y > 0.065 and 0.136 <= v.co.z < 0.150 and abs(v.co.x) < 0.055:
+            v.co.y += 0.004
     head.data.materials.append(skin_mat)
     head.parent = head_pivot
     smooth_subsurf(head, levels=1)
 
-    # Subtle nose bridge & ears
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=8, ring_count=6, radius=1.0, location=(0.0, 0.106, 0.105))
-    nose = bpy.context.active_object
-    nose.name = "NoseMesh"
-    nose.scale = (0.012, 0.018, 0.022)
-    bpy.ops.object.transform_apply(scale=True)
-    nose.data.materials.append(skin_mat)
-    nose.parent = head_pivot
-    smooth_subsurf(nose, levels=1)
+    # Sculpted nose bridge & tip
+    make_curved_tube(
+        "NoseMesh",
+        [
+            ((0.0, 0.097, 0.132), 0.008, 0.007),
+            ((0.0, 0.108, 0.113), 0.009, 0.008),
+            ((0.0, 0.112, 0.100), 0.011, 0.008),
+            ((0.0, 0.102, 0.094), 0.010, 0.006),
+        ],
+        skin_mat,
+        head_pivot,
+        segments=8,
+        subsurf_levels=1,
+    )
+
+    # Natural sculpted lips
+    make_curved_tube(
+        "LipsMesh",
+        [
+            ((-0.020, 0.094, 0.072), 0.0045, 0.0038),
+            (( 0.000, 0.103, 0.073), 0.0068, 0.0058),
+            (( 0.020, 0.094, 0.072), 0.0045, 0.0038),
+        ],
+        lip_mat,
+        head_pivot,
+        segments=8,
+        subsurf_levels=1,
+    )
 
     for side, tag in [(-1, "L"), (1, "R")]:
+        # Contoured ears (aligned cleanly with Aviator temple ear-tips!)
         bpy.ops.mesh.primitive_uv_sphere_add(
-            segments=8, ring_count=6, radius=1.0, location=(side * 0.088, 0.002, 0.108)
+            segments=10, ring_count=8, radius=1.0, location=(side * 0.086, -0.002, 0.112)
         )
         ear = bpy.context.active_object
         ear.name = f"Ear_{tag}"
-        ear.scale = (0.014, 0.022, 0.032)
+        ear.scale = (0.013, 0.021, 0.032)
+        ear.rotation_euler = (0.0, side * 0.12, side * -0.15)
         bpy.ops.object.transform_apply(scale=True)
         ear.data.materials.append(skin_mat)
         ear.parent = head_pivot
+        smooth_subsurf(ear, levels=1)
 
-        # Subtle eyes on face (+Y)
+        # Expressive eyes (sclera + dark iris)
         bpy.ops.mesh.primitive_uv_sphere_add(
-            segments=8, ring_count=6, radius=0.0085, location=(side * 0.031, 0.096, 0.125)
+            segments=10, ring_count=8, radius=0.010, location=(side * 0.031, 0.092, 0.125)
         )
-        eye = bpy.context.active_object
-        eye.name = f"Eye_{tag}"
-        eye.data.materials.append(eye_mat)
-        eye.parent = head_pivot
+        sclera = bpy.context.active_object
+        sclera.name = f"EyeSclera_{tag}"
+        sclera.scale = (1.15, 0.72, 0.82)
+        bpy.ops.object.transform_apply(scale=True)
+        sclera.data.materials.append(sclera_mat)
+        sclera.parent = head_pivot
 
-    # Sculpted modern hair cap with natural volume on top & back
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=18, ring_count=12, radius=1.0, location=(0.0, -0.002, 0.136))
+        bpy.ops.mesh.primitive_uv_sphere_add(
+            segments=10, ring_count=8, radius=0.0060, location=(side * 0.031, 0.0975, 0.125)
+        )
+        iris = bpy.context.active_object
+        iris.name = f"Eye_{tag}"
+        iris.scale = (1.0, 0.55, 1.0)
+        bpy.ops.object.transform_apply(scale=True)
+        iris.data.materials.append(eye_mat)
+        iris.parent = head_pivot
+
+        # Sculpted eyebrow arch
+        make_curved_tube(
+            f"Eyebrow_{tag}",
+            [
+                ((side * 0.015, 0.099, 0.141), 0.0032, 0.0026),
+                ((side * 0.032, 0.098, 0.145), 0.0036, 0.0028),
+                ((side * 0.049, 0.090, 0.141), 0.0026, 0.0022),
+            ],
+            hair_mat,
+            head_pivot,
+            segments=6,
+            subsurf_levels=1,
+        )
+
+    # Layered modern sculpted hair (base crown cap + swept-back voluminous locks + side tapers)
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=22, ring_count=14, radius=1.0, location=(0.0, -0.006, 0.142))
     hair = bpy.context.active_object
     hair.name = "HairMesh"
-    hair.scale = (0.095, 0.104, 0.096)
+    hair.scale = (0.094, 0.106, 0.098)
     bpy.ops.object.transform_apply(scale=True)
-    # Trim front face region cleanly so face stays uncovered
     bm_h = bmesh.new()
     bm_h.from_mesh(hair.data)
-    to_del = [v for v in bm_h.verts if v.co.y > 0.038 and v.co.z < 0.155]
+    to_del = [v for v in bm_h.verts if v.co.y > 0.036 and v.co.z < 0.162]
     if to_del:
         bmesh.ops.delete(bm_h, geom=to_del, context="VERTS")
     bm_h.to_mesh(hair.data)
@@ -474,28 +833,31 @@ def build_character_seated_glb():
     hair.parent = head_pivot
     smooth_subsurf(hair, levels=1)
 
-    # Classic aviator sunglasses (toggled via SunglassesMesh)
-    sg_group = bpy.data.objects.new("SunglassesMesh", None)
-    bpy.context.collection.objects.link(sg_group)
-    sg_group.parent = head_pivot
-    sg_group.location = (0.0, 0.102, 0.124)
-    for side, tag in [(-1, "L"), (1, "R")]:
-        bpy.ops.mesh.primitive_cube_add(size=1, location=(side * 0.034, 0.0, 0.0))
-        lens = bpy.context.active_object
-        lens.name = f"SGLens_{tag}"
-        lens.scale = (0.048, 0.008, 0.03)
-        bpy.ops.object.transform_apply(scale=True)
-        lens.data.materials.append(sunglass_mat)
-        lens.parent = sg_group
-        smooth_bevel(lens, width=0.003, segments=2)
+    # Swept-back textured top hair locks / quiff (all sharing HairMat)
+    hair_locks = [
+        ("HairLock_C",  [( 0.000, 0.082, 0.194, 0.028, 0.020), ( 0.004, 0.025, 0.236, 0.034, 0.024), ( 0.000, -0.055, 0.220, 0.032, 0.022), (0.0, -0.104, 0.155, 0.028, 0.018)]),
+        ("HairLock_L1", [(-0.034, 0.072, 0.188, 0.024, 0.018), (-0.042, 0.018, 0.226, 0.028, 0.020), (-0.046, -0.055, 0.206, 0.026, 0.020), (-0.042, -0.098, 0.135, 0.022, 0.016)]),
+        ("HairLock_R1", [( 0.034, 0.072, 0.188, 0.024, 0.018), ( 0.042, 0.018, 0.226, 0.028, 0.020), ( 0.046, -0.055, 0.206, 0.026, 0.020), ( 0.042, -0.098, 0.135, 0.022, 0.016)]),
+        ("HairLock_L2", [(-0.068, 0.034, 0.168, 0.018, 0.016), (-0.082, -0.012, 0.168, 0.020, 0.018), (-0.080, -0.064, 0.128, 0.018, 0.016)]),
+        ("HairLock_R2", [( 0.068, 0.034, 0.168, 0.018, 0.016), ( 0.082, -0.012, 0.168, 0.020, 0.018), ( 0.080, -0.064, 0.128, 0.018, 0.016)]),
+    ]
+    for lname, pts in hair_locks:
+        make_curved_tube(
+            lname,
+            [((p[0], p[1], p[2]), p[3], p[4]) for p in pts],
+            hair_mat,
+            head_pivot,
+            segments=8,
+            subsurf_levels=1,
+        )
 
-    bpy.ops.mesh.primitive_cube_add(size=1, location=(0.0, 0.002, 0.008))
-    bridge = bpy.context.active_object
-    bridge.name = "SGBridge"
-    bridge.scale = (0.028, 0.006, 0.006)
-    bpy.ops.object.transform_apply(scale=True)
-    bridge.data.materials.append(frame_mat)
-    bridge.parent = sg_group
+    # Authentic Blender-sculpted Ray-Ban RB3025 Pilot Aviator seated directly on nose bridge & ears!
+    build_rayban_aviator_group(
+        name="SunglassesMesh",
+        parent=head_pivot,
+        location=(0.0, 0.106, 0.124),
+        scale=1.18,
+    )
 
     out_path = os.path.join(OUT_DIR, "character_seated.glb")
     bpy.ops.export_scene.gltf(
@@ -1080,9 +1442,12 @@ def build_traffic_car_glb(filename, cfg):
     chrome_mat = make_mat("TrafficChrome", (0.90, 0.93, 0.97), roughness=0.12, metallic=0.95)
     tire_mat = make_mat("TrafficTire", (0.035, 0.038, 0.045), roughness=0.88, metallic=0.02)
     rim_mat = make_mat("TrafficRim", (0.82, 0.85, 0.90), roughness=0.18, metallic=0.90)
-    # Clean solid colored headlamp & taillamp lenses BELOW bloom threshold (ZERO flicker/shimmer!)
-    head_mat = make_mat("TrafficHeadlamp", (0.94, 0.90, 0.80), roughness=0.24, metallic=0.08, emission=(0.94, 0.89, 0.78), emission_strength=0.30)
-    tail_mat = make_mat("TrafficTaillamp", (0.84, 0.12, 0.14), roughness=0.22, metallic=0.08, emission=(0.82, 0.10, 0.12), emission_strength=0.36)
+    # Vivid night-crisp LED headlamp, DRL, taillight & license plate materials
+    head_mat = make_mat("TrafficHeadlamp", (1.0, 0.96, 0.86), roughness=0.14, metallic=0.05, emission=(1.0, 0.95, 0.84), emission_strength=1.55)
+    drl_mat = make_mat("TrafficDRL", (0.94, 0.98, 1.0), roughness=0.10, metallic=0.05, emission=(0.94, 0.98, 1.0), emission_strength=2.2)
+    tail_mat = make_mat("TrafficTaillamp", (0.96, 0.10, 0.14), roughness=0.14, metallic=0.06, emission=(0.98, 0.08, 0.12), emission_strength=1.85)
+    plate_mat = make_mat("TrafficPlate", (0.86, 0.90, 0.96), roughness=0.35, metallic=0.05, emission=(0.76, 0.82, 0.92), emission_strength=0.45)
+    caliper_mat = make_mat("TrafficCaliper", (0.68, 0.12, 0.14), roughness=0.32, metallic=0.45)
 
     root = bpy.data.objects.new(cfg["name"], None)
     bpy.context.collection.objects.link(root)
@@ -1179,62 +1544,180 @@ def build_traffic_car_glb(filename, cfg):
         sp.parent = root
         smooth_bevel(sp, width=0.01, segments=2)
 
-    # 3. Front Grille, LED Headlamps, Rear LED Tailbar / Lamps & Side Mirrors
+    # 3. Sculpted Front Chin Splitter, Multi-Slat Grille, Swept LED Headlamps, Rear Diffuser, Exhausts & LED Tailbar
     front_y = cfg["front_y"]
     rear_y = cfg["rear_y"]
     hw_nom = cfg["half_width"]
     hl_z = cfg["headlamp_z"]
     tl_z = cfg["taillamp_z"]
 
-    bpy.ops.mesh.primitive_cube_add(size=1, location=(0.0, front_y, hl_z - 0.06))
+    # Front lower bumper intake & chin splitter
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0.0, front_y - 0.04, 0.25))
+    splitter = bpy.context.active_object
+    splitter.name = "FrontSplitter"
+    splitter.scale = (hw_nom * 1.72, 0.20, 0.06)
+    bpy.ops.object.transform_apply(scale=True)
+    splitter.data.materials.append(trim_mat)
+    splitter.parent = root
+    smooth_bevel(splitter, width=0.016, segments=2)
+
+    # Recessed dark front grille + chrome surround + 3 horizontal sport slats + emblem
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0.0, front_y, hl_z - 0.07))
     gr = bpy.context.active_object
     gr.name = "FrontGrille"
-    gr.scale = (hw_nom * 1.12, 0.05, 0.20)
+    gr.scale = (hw_nom * 1.08, 0.055, 0.21)
     bpy.ops.object.transform_apply(scale=True)
     gr.data.materials.append(trim_mat)
     gr.parent = root
-    smooth_bevel(gr, width=0.012, segments=2)
+    smooth_bevel(gr, width=0.016, segments=2)
+
+    for gz_off in [-0.055, 0.0, 0.055]:
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(0.0, front_y + 0.025, hl_z - 0.07 + gz_off))
+        slat = bpy.context.active_object
+        slat.name = f"GrilleSlat_{gz_off}"
+        slat.scale = (hw_nom * 0.96, 0.015, 0.014)
+        bpy.ops.object.transform_apply(scale=True)
+        slat.data.materials.append(chrome_mat)
+        slat.parent = root
+
+    bpy.ops.mesh.primitive_cylinder_add(
+        vertices=14, radius=0.042, depth=0.022,
+        location=(0.0, front_y + 0.028, hl_z - 0.065), rotation=(math.pi / 2, 0, 0),
+    )
+    badge = bpy.context.active_object
+    badge.name = "FrontEmblem"
+    badge.data.materials.append(chrome_mat)
+    badge.parent = root
+
+    # Roof shark-fin antenna
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0.0, r_y0 + 0.22, r_z + 0.055))
+    fin = bpy.context.active_object
+    fin.name = "SharkFinAntenna"
+    fin.scale = (0.032, 0.16, 0.065)
+    fin.rotation_euler = (-0.24, 0, 0)
+    bpy.ops.object.transform_apply(scale=True)
+    fin.data.materials.append(body_mat)
+    fin.parent = root
+    smooth_bevel(fin, width=0.01, segments=2)
 
     for side in [-1, 1]:
-        # Sculpted modern LED headlamp blade
-        bpy.ops.mesh.primitive_cube_add(size=1, location=(side * (hw_nom * 0.68), front_y + 0.01, hl_z))
+        # Dark recessed headlamp housing + swept LED main beam + upper white DRL signature brow
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(side * (hw_nom * 0.67), front_y - 0.01, hl_z))
+        hl_house = bpy.context.active_object
+        hl_house.name = f"HeadlampHousing_{side}"
+        hl_house.scale = (0.40, 0.08, 0.13)
+        hl_house.rotation_euler = (0.0, 0.0, side * -0.18)
+        bpy.ops.object.transform_apply(scale=True)
+        hl_house.data.materials.append(trim_mat)
+        hl_house.parent = root
+        smooth_bevel(hl_house, width=0.018, segments=2)
+
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(side * (hw_nom * 0.67), front_y + 0.022, hl_z - 0.012))
         hl = bpy.context.active_object
         hl.name = f"Headlamp_{side}"
-        hl.scale = (0.36, 0.06, 0.11)
+        hl.scale = (0.31, 0.04, 0.065)
+        hl.rotation_euler = (0.0, 0.0, side * -0.18)
         bpy.ops.object.transform_apply(scale=True)
         hl.data.materials.append(head_mat)
         hl.parent = root
-        smooth_bevel(hl, width=0.012, segments=2)
+        smooth_bevel(hl, width=0.010, segments=2)
 
-        # Side mirrors
-        bpy.ops.mesh.primitive_cube_add(size=1, location=(side * (hw_nom + 0.07), cfg["mirror_y"], cfg["mirror_z"]))
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(side * (hw_nom * 0.66), front_y + 0.026, hl_z + 0.036))
+        drl = bpy.context.active_object
+        drl.name = f"HeadlampDRL_{side}"
+        drl.scale = (0.35, 0.032, 0.022)
+        drl.rotation_euler = (0.0, 0.0, side * -0.18)
+        bpy.ops.object.transform_apply(scale=True)
+        drl.data.materials.append(drl_mat)
+        drl.parent = root
+
+        # Sculpted aerodynamic side mirrors on dark stalks
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(side * (hw_nom + 0.03), cfg["mirror_y"], cfg["mirror_z"] - 0.02))
+        stalk = bpy.context.active_object
+        stalk.name = f"MirrorStalk_{side}"
+        stalk.scale = (0.08, 0.05, 0.035)
+        stalk.rotation_euler = (0.0, side * 0.35, 0.0)
+        bpy.ops.object.transform_apply(scale=True)
+        stalk.data.materials.append(trim_mat)
+        stalk.parent = root
+
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(side * (hw_nom + 0.095), cfg["mirror_y"] - 0.02, cfg["mirror_z"] + 0.008))
         mir = bpy.context.active_object
         mir.name = f"SideMirror_{side}"
-        mir.scale = (0.14, 0.11, 0.075)
+        mir.scale = (0.145, 0.115, 0.072)
+        mir.rotation_euler = (0.0, 0.0, side * -0.14)
         bpy.ops.object.transform_apply(scale=True)
         mir.data.materials.append(body_mat)
         mir.parent = root
-        smooth_bevel(mir, width=0.018, segments=2)
+        smooth_bevel(mir, width=0.022, segments=2)
+
+        # Lower rocker side-skirt accent
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(side * (hw_nom - 0.02), 0.0, 0.22))
+        skirt = bpy.context.active_object
+        skirt.name = f"SideSkirt_{side}"
+        skirt.scale = (0.06, 2.05, 0.065)
+        bpy.ops.object.transform_apply(scale=True)
+        skirt.data.materials.append(trim_mat)
+        skirt.parent = root
+        smooth_bevel(skirt, width=0.012, segments=2)
+
+    # Rear lower diffuser + twin chrome exhaust tips + illuminated license plate
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0.0, rear_y + 0.04, 0.27))
+    diffuser = bpy.context.active_object
+    diffuser.name = "RearDiffuser"
+    diffuser.scale = (hw_nom * 1.62, 0.16, 0.12)
+    bpy.ops.object.transform_apply(scale=True)
+    diffuser.data.materials.append(trim_mat)
+    diffuser.parent = root
+    smooth_bevel(diffuser, width=0.018, segments=2)
+
+    for side in [-1, 1]:
+        bpy.ops.mesh.primitive_cylinder_add(
+            vertices=14, radius=0.042, depth=0.12,
+            location=(side * (hw_nom * 0.56), rear_y - 0.02, 0.26), rotation=(math.pi / 2, 0, 0),
+        )
+        ex = bpy.context.active_object
+        ex.name = f"ExhaustTip_{side}"
+        ex.data.materials.append(chrome_mat)
+        ex.parent = root
+
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0.0, rear_y - 0.012, tl_z - 0.22))
+    plate = bpy.context.active_object
+    plate.name = "RearLicensePlate"
+    plate.scale = (0.44, 0.025, 0.115)
+    bpy.ops.object.transform_apply(scale=True)
+    plate.data.materials.append(plate_mat)
+    plate.parent = root
+
+    # Smoked taillight bezel + vivid crimson LED lightbar or twin blades
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0.0, rear_y + 0.005, tl_z))
+    tl_bezel = bpy.context.active_object
+    tl_bezel.name = "TailLightBezel"
+    tl_bezel.scale = (hw_nom * 1.74, 0.06, 0.125)
+    bpy.ops.object.transform_apply(scale=True)
+    tl_bezel.data.materials.append(trim_mat)
+    tl_bezel.parent = root
+    smooth_bevel(tl_bezel, width=0.014, segments=2)
 
     if cfg.get("full_tailbar"):
-        bpy.ops.mesh.primitive_cube_add(size=1, location=(0.0, rear_y - 0.01, tl_z))
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(0.0, rear_y - 0.024, tl_z))
         tb = bpy.context.active_object
         tb.name = "TailLightBar"
-        tb.scale = (hw_nom * 1.66, 0.05, 0.095)
+        tb.scale = (hw_nom * 1.66, 0.036, 0.062)
         bpy.ops.object.transform_apply(scale=True)
         tb.data.materials.append(tail_mat)
         tb.parent = root
-        smooth_bevel(tb, width=0.01, segments=2)
+        smooth_bevel(tb, width=0.008, segments=2)
     else:
         for side in [-1, 1]:
-            bpy.ops.mesh.primitive_cube_add(size=1, location=(side * (hw_nom * 0.68), rear_y - 0.01, tl_z))
+            bpy.ops.mesh.primitive_cube_add(size=1, location=(side * (hw_nom * 0.65), rear_y - 0.024, tl_z))
             tl = bpy.context.active_object
             tl.name = f"Taillamp_{side}"
-            tl.scale = (0.42, 0.06, 0.12)
+            tl.scale = (0.46, 0.038, 0.078)
             bpy.ops.object.transform_apply(scale=True)
             tl.data.materials.append(tail_mat)
             tl.parent = root
-            smooth_bevel(tl, width=0.012, segments=2)
+            smooth_bevel(tl, width=0.010, segments=2)
 
     # 4. Realistic Flat-Tread Radial Tires + Crisp 5-Spoke Alloy Wheels (clean local axle for smooth spinning!)
     wr = cfg["wheel_r"]
@@ -1300,6 +1783,18 @@ def build_traffic_car_glb(filename, cfg):
             cap.name = f"CenterCap_{side}_{wy}"
             cap.data.materials.append(chrome_mat)
             cap.parent = wg
+
+            # Sport brake caliper peeking cleanly behind the 5-spoke alloy rim
+            bpy.ops.mesh.primitive_cube_add(
+                size=1,
+                location=(side * 0.042, wr * 0.34, wr * 0.10),
+            )
+            cal = bpy.context.active_object
+            cal.name = f"BrakeCaliper_{side}_{wy}"
+            cal.scale = (0.042, wr * 0.22, wr * 0.30)
+            bpy.ops.object.transform_apply(scale=True)
+            cal.data.materials.append(caliper_mat)
+            cal.parent = wg
 
     out_path = os.path.join(OUT_DIR, filename)
     bpy.ops.export_scene.gltf(
@@ -1656,13 +2151,14 @@ def build_driver_hands_glb():
     whand.data.materials.append(lume_mat)
     whand.parent = watch_grp
 
-    # Crisp off-white cotton shirt cuff peeking 1.6 cm out of the blazer sleeve
+    # Crisp off-white cotton shirt cuff + tailored blazer cuff collar (NO cut-off sleeve stub!
+    # DriverHandsController's 2-bone IK forearm connects seamlessly into LeftWristSocket!)
     make_curved_tube(
         "LeftShirtCuff",
         [
             ((-0.058, -0.111, -0.066), 0.028, 0.022),
-            ((-0.069, -0.133, -0.079), 0.030, 0.024),
-            ((-0.078, -0.152, -0.091), 0.031, 0.025),
+            ((-0.068, -0.130, -0.078), 0.030, 0.024),
+            ((-0.076, -0.146, -0.088), 0.031, 0.025),
         ],
         cuff_mat,
         root,
@@ -1670,20 +2166,23 @@ def build_driver_hands_glb():
         subsurf_levels=1,
     )
 
-    # Tailored dark charcoal wool blazer sleeve sweeping back toward left elbow/shoulder
     make_curved_tube(
-        "LeftJacketSleeve",
+        "LeftJacketCuffCollar",
         [
-            ((-0.068, -0.132, -0.079), 0.034, 0.028),
-            ((-0.088, -0.174, -0.104), 0.038, 0.033),
-            ((-0.118, -0.242, -0.145), 0.043, 0.039),
-            ((-0.156, -0.335, -0.200), 0.048, 0.044),
+            ((-0.068, -0.130, -0.078), 0.035, 0.031),
+            ((-0.080, -0.155, -0.093), 0.037, 0.034),
         ],
         sleeve_mat,
         root,
         segments=16,
-        subsurf_levels=2,
+        subsurf_levels=1,
     )
+
+    # Exact IK attachment socket for Three.js 2-bone arm rig
+    l_socket = bpy.data.objects.new("LeftWristSocket", None)
+    bpy.context.collection.objects.link(l_socket)
+    l_socket.parent = root
+    l_socket.location = (-0.074, -0.143, -0.086)
 
     out_left = os.path.join(OUT_DIR, "driver_hand_left.glb")
     bpy.ops.export_scene.gltf(
@@ -1782,14 +2281,14 @@ def build_driver_hands_glb():
         subsurf_levels=2,
     )
 
-    # Crisp off-white cotton shirt cuff + tailored charcoal blazer sleeve (wrist is seamlessly lofted in RightHandAndWrist!)
-
+    # Crisp off-white cotton shirt cuff + tailored blazer cuff collar (NO cut-off sleeve stub!
+    # DriverHandsController's 2-bone IK forearm connects seamlessly into RightWristSocket!)
     make_curved_tube(
         "RightShirtCuff",
         [
             ((0.012, -0.094, -0.010), 0.029, 0.023),
-            ((0.018, -0.118, -0.013), 0.031, 0.025),
-            ((0.022, -0.136, -0.015), 0.032, 0.026),
+            ((0.017, -0.115, -0.013), 0.031, 0.025),
+            ((0.021, -0.132, -0.015), 0.032, 0.026),
         ],
         cuff_mat,
         r_root,
@@ -1798,18 +2297,21 @@ def build_driver_hands_glb():
     )
 
     make_curved_tube(
-        "RightJacketSleeve",
+        "RightJacketCuffCollar",
         [
-            ((0.018, -0.118, -0.013), 0.035, 0.029),
-            ((0.028, -0.168, -0.020), 0.040, 0.035),
-            ((0.042, -0.245, -0.032), 0.045, 0.041),
-            ((0.058, -0.340, -0.048), 0.050, 0.046),
+            ((0.017, -0.116, -0.013), 0.036, 0.032),
+            ((0.024, -0.144, -0.017), 0.038, 0.035),
         ],
         sleeve_mat,
         r_root,
         segments=16,
-        subsurf_levels=2,
+        subsurf_levels=1,
     )
+
+    r_socket = bpy.data.objects.new("RightWristSocket", None)
+    bpy.context.collection.objects.link(r_socket)
+    r_socket.parent = r_root
+    r_socket.location = (0.020, -0.130, -0.015)
 
     out_right = os.path.join(OUT_DIR, "driver_hand_right.glb")
     bpy.ops.export_scene.gltf(
@@ -1823,6 +2325,7 @@ def build_driver_hands_glb():
 
 
 if __name__ == "__main__":
+    build_rayban_aviator_glb()
     build_character_seated_glb()
     build_showcase_cabrio_glb()
     build_cabrio_bucket_seat_glb()
