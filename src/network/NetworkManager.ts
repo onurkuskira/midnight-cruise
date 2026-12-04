@@ -2,6 +2,7 @@ import type { EventBus } from '../core/EventBus.ts';
 import {
   AVATAR_COLORS,
   createInitialCockpitState,
+  createInitialMusicState,
   createInitialVehicleTelemetry,
   getDriverSeat,
 } from '../shared/constants.ts';
@@ -13,6 +14,7 @@ import type {
   RoomState,
   SeatId,
   ServerMessage,
+  SpotifyTrackMeta,
   VehicleTelemetry,
 } from '../shared/types.ts';
 
@@ -71,10 +73,13 @@ export class NetworkManager {
    * Tüm oyuncuların aynı saniyede aynı deterministik trafik pozisyonlarını hesaplaması için
    * sunucu saat ofsetiyle düzeltilmiş ortak oturum süresi (saniye).
    */
+  getServerNowMs(): number {
+    return this.isSolo ? Date.now() : Date.now() + this.clockOffsetMs;
+  }
+
   getServerElapsedSec(): number {
     if (!this.state) return 0;
-    const syncedNow = this.isSolo ? Date.now() : Date.now() + this.clockOffsetMs;
-    return Math.max(0, (syncedNow - this.state.startedAt) / 1000);
+    return Math.max(0, (this.getServerNowMs() - this.state.startedAt) / 1000);
   }
 
   respondDriverTransfer(requesterId: string, accept: boolean): void {
@@ -195,6 +200,97 @@ export class NetworkManager {
     this.send({ type: 'set_night_hour', nightHour: normalized });
   }
 
+  playMusicTrack(track: SpotifyTrackMeta): void {
+    if (!this.state) return;
+    if (this.isSolo) {
+      const now = Date.now();
+      this.state.music = {
+        ...this.state.music,
+        current: track,
+        isPlaying: true,
+        positionMs: 0,
+        updatedAtServerMs: now,
+      };
+      this.bus.emit('network:music', { music: this.state.music });
+      return;
+    }
+    this.send({ type: 'music_play_track', track });
+  }
+
+  queueMusicTrack(track: SpotifyTrackMeta): void {
+    if (!this.state) return;
+    if (this.isSolo) {
+      const now = Date.now();
+      const m = this.state.music;
+      if (!m.current) {
+        m.current = track;
+        m.isPlaying = true;
+        m.positionMs = 0;
+        m.updatedAtServerMs = now;
+      } else if (m.queue.length < 30) {
+        m.queue = [...m.queue, track];
+      }
+      this.bus.emit('network:music', { music: { ...m } });
+      return;
+    }
+    this.send({ type: 'music_queue_add', track });
+  }
+
+  toggleMusicPause(): void {
+    if (!this.state) return;
+    if (this.isSolo) {
+      const m = this.state.music;
+      if (!m.current) return;
+      const now = Date.now();
+      if (m.isPlaying) {
+        m.positionMs = Math.min(m.current.durationMs, m.positionMs + Math.max(0, now - m.updatedAtServerMs));
+        m.isPlaying = false;
+      } else {
+        if (m.positionMs >= m.current.durationMs - 500) m.positionMs = 0;
+        m.isPlaying = true;
+      }
+      m.updatedAtServerMs = now;
+      this.bus.emit('network:music', { music: { ...m } });
+      return;
+    }
+    this.send({ type: 'music_toggle_pause' });
+  }
+
+  nextMusicTrack(): void {
+    if (!this.state) return;
+    if (this.isSolo) {
+      const m = this.state.music;
+      const now = Date.now();
+      const next = m.queue.shift() ?? null;
+      if (next) {
+        m.current = next;
+        m.isPlaying = true;
+        m.positionMs = 0;
+        m.updatedAtServerMs = now;
+      } else if (m.current) {
+        m.isPlaying = false;
+        m.positionMs = 0;
+        m.updatedAtServerMs = now;
+      }
+      this.bus.emit('network:music', { music: { ...m } });
+      return;
+    }
+    this.send({ type: 'music_next' });
+  }
+
+  seekMusic(positionMs: number): void {
+    if (!this.state) return;
+    if (this.isSolo) {
+      const m = this.state.music;
+      if (!m.current) return;
+      m.positionMs = Math.max(0, Math.min(m.current.durationMs, Math.round(positionMs)));
+      m.updatedAtServerMs = Date.now();
+      this.bus.emit('network:music', { music: { ...m } });
+      return;
+    }
+    this.send({ type: 'music_seek', positionMs });
+  }
+
   private startSoloSession(config: RoomConfig): void {
     const playerId = 'solo-driver';
     const driverSeat = getDriverSeat(config.steeringSide);
@@ -219,6 +315,7 @@ export class NetworkManager {
       },
       cockpit: createInitialCockpitState(),
       vehicle: createInitialVehicleTelemetry(),
+      music: createInitialMusicState(),
       nightHour: 21.5,
       startedAt: now,
       trafficSeed: ((Math.floor(Math.random() * 0x7fffffff) ^ (now & 0x7fffffff)) >>> 0) || 19680421,
@@ -323,6 +420,16 @@ export class NetworkManager {
         if (this.state) {
           this.state.cockpit = msg.cockpit;
           this.bus.emit('network:cockpit', { cockpit: msg.cockpit });
+        }
+        break;
+      case 'music_update':
+        if (typeof msg.serverNow === 'number') {
+          const sampleOffset = msg.serverNow - Date.now();
+          this.clockOffsetMs = this.clockOffsetMs * 0.7 + sampleOffset * 0.3;
+        }
+        if (this.state) {
+          this.state.music = msg.music;
+          this.bus.emit('network:music', { music: msg.music });
         }
         break;
       case 'pose_update':

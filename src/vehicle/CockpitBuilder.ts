@@ -1,6 +1,14 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import type { CockpitState, PlayerState, RestStopState, SeatId, SteeringSide, VehicleTelemetry } from '../shared/types.ts';
+import type {
+  CockpitState,
+  PlayerState,
+  RestStopState,
+  RoomMusicState,
+  SeatId,
+  SteeringSide,
+  VehicleTelemetry,
+} from '../shared/types.ts';
 import { CockpitLighting } from './CockpitLighting.ts';
 import { DashboardDisplay } from './DashboardDisplay.ts';
 import { DriverHandsController, type HandActionType } from './DriverHandsController.ts';
@@ -298,6 +306,8 @@ export class CockpitBuilder {
     raining: boolean,
     zoneLabel = 'Gece Şehri',
     players: PlayerState[] = [],
+    liveMusic: RoomMusicState | null = null,
+    serverNowMs = Date.now(),
   ): void {
     // Direksiyon dönüşü (hem Blender GLB düğümü hem yerleşik direksiyon için)
     const wheelRot = -telemetry.steeringAngle * 1.65;
@@ -370,6 +380,8 @@ export class CockpitBuilder {
       raining,
       zoneLabel,
       players,
+      liveMusic,
+      serverNowMs,
     );
     this.cockpitLighting.updateAmbientAccent(dt, this.dashboardDisplay.getCurrentAmbientHex());
 

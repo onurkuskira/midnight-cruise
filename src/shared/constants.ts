@@ -1,4 +1,11 @@
-import type { CockpitState, SeatId, SpeedProfile, SteeringSide, VehicleTelemetry } from './types.ts';
+import type {
+  CockpitState,
+  RoomMusicState,
+  SeatId,
+  SpeedProfile,
+  SteeringSide,
+  VehicleTelemetry,
+} from './types.ts';
 
 export interface CarColorPreset {
   id: string;
@@ -145,5 +152,15 @@ export function createInitialVehicleTelemetry(): VehicleTelemetry {
     distanceKm: 0,
     stoppedAtRestStop: false,
     trafficTimeSec: 0,
+  };
+}
+
+export function createInitialMusicState(): RoomMusicState {
+  return {
+    current: null,
+    queue: [],
+    isPlaying: false,
+    positionMs: 0,
+    updatedAtServerMs: Date.now(),
   };
 }

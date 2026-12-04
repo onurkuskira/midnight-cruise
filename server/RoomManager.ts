@@ -3,6 +3,7 @@ import {
   AVATAR_COLORS,
   SEAT_ORDER,
   createInitialCockpitState,
+  createInitialMusicState,
   createInitialVehicleTelemetry,
   getDriverSeat,
 } from '../src/shared/constants.ts';
@@ -15,6 +16,7 @@ import type {
   RoomState,
   SeatId,
   ServerMessage,
+  SpotifyTrackMeta,
   VehicleTelemetry,
 } from '../src/shared/types.ts';
 
@@ -34,6 +36,7 @@ interface RoomEntry {
 const HOURS_PER_SECOND = 1 / 48; // 1 oyun saati ≈ 48 saniye (tam 24 saat ≈ 19 dk)
 const DRIVER_TRANSFER_TTL_MS = 15000;
 const MAX_ROOMS = 50;
+const MAX_QUEUE_LENGTH = 30;
 
 export class RoomManager {
   private readonly rooms = new Map<string, RoomEntry>();
@@ -54,6 +57,19 @@ export class RoomManager {
         });
       }
     }, 8000).unref();
+
+    // Spotify kuyruğunda parça bitince tüm arabayı sunucu otoritesinde sıradaki parçaya geçir
+    setInterval(() => {
+      const now = Date.now();
+      for (const room of this.rooms.values()) {
+        const m = room.state.music;
+        if (!m.isPlaying || !m.current) continue;
+        const elapsed = m.positionMs + Math.max(0, now - m.updatedAtServerMs);
+        if (elapsed >= m.current.durationMs + 700) {
+          this.advanceRoomMusic(room, now);
+        }
+      }
+    }, 2000).unref();
   }
 
   getRoomPreview(roomCode: string): RoomPreviewInfo | null {
@@ -115,6 +131,7 @@ export class RoomManager {
       driverId: playerId,
       cockpit: createInitialCockpitState(),
       vehicle: createInitialVehicleTelemetry(),
+      music: createInitialMusicState(),
       nightHour: 21.5,
       startedAt: now,
       trafficSeed,
@@ -371,7 +388,123 @@ export class RoomManager {
     const normalized = ((nightHour % 24) + 24) % 24;
     ctx.room.state.nightHour = normalized;
     ctx.room.lastClockTickMs = Date.now();
-    this.broadcast(ctx.room, { type: 'night_hour_update', nightHour: normalized });
+    this.broadcast(ctx.room, {
+      type: 'night_hour_update',
+      nightHour: normalized,
+      serverNow: ctx.room.lastClockTickMs,
+    });
+  }
+
+  handleMusicPlayTrack(socket: WebSocket, rawTrack: SpotifyTrackMeta): void {
+    const ctx = this.getContext(socket);
+    if (!ctx) return;
+    const player = ctx.room.state.players[ctx.playerId];
+    const track = this.sanitizeTrack(rawTrack, player?.name || 'Yolcu');
+    if (!track) return;
+
+    const now = Date.now();
+    const m = ctx.room.state.music;
+    m.current = track;
+    m.isPlaying = true;
+    m.positionMs = 0;
+    m.updatedAtServerMs = now;
+    this.broadcast(ctx.room, { type: 'music_update', music: m, serverNow: now });
+  }
+
+  handleMusicQueueAdd(socket: WebSocket, rawTrack: SpotifyTrackMeta): void {
+    const ctx = this.getContext(socket);
+    if (!ctx) return;
+    const player = ctx.room.state.players[ctx.playerId];
+    const track = this.sanitizeTrack(rawTrack, player?.name || 'Yolcu');
+    if (!track) return;
+
+    const now = Date.now();
+    const m = ctx.room.state.music;
+    if (!m.current) {
+      m.current = track;
+      m.isPlaying = true;
+      m.positionMs = 0;
+      m.updatedAtServerMs = now;
+    } else if (m.queue.length < MAX_QUEUE_LENGTH) {
+      m.queue.push(track);
+    }
+    this.broadcast(ctx.room, { type: 'music_update', music: m, serverNow: now });
+  }
+
+  handleMusicTogglePause(socket: WebSocket): void {
+    const ctx = this.getContext(socket);
+    if (!ctx) return;
+    const m = ctx.room.state.music;
+    if (!m.current) return;
+
+    const now = Date.now();
+    if (m.isPlaying) {
+      const elapsed = m.positionMs + Math.max(0, now - m.updatedAtServerMs);
+      m.positionMs = Math.min(m.current.durationMs, elapsed);
+      m.isPlaying = false;
+      m.updatedAtServerMs = now;
+    } else {
+      if (m.positionMs >= m.current.durationMs - 500) {
+        m.positionMs = 0;
+      }
+      m.isPlaying = true;
+      m.updatedAtServerMs = now;
+    }
+    this.broadcast(ctx.room, { type: 'music_update', music: m, serverNow: now });
+  }
+
+  handleMusicNext(socket: WebSocket): void {
+    const ctx = this.getContext(socket);
+    if (!ctx) return;
+    this.advanceRoomMusic(ctx.room, Date.now());
+  }
+
+  handleMusicSeek(socket: WebSocket, positionMs: number): void {
+    const ctx = this.getContext(socket);
+    if (!ctx) return;
+    const m = ctx.room.state.music;
+    if (!m.current || !Number.isFinite(positionMs)) return;
+
+    const now = Date.now();
+    m.positionMs = Math.max(0, Math.min(m.current.durationMs, Math.round(positionMs)));
+    m.updatedAtServerMs = now;
+    this.broadcast(ctx.room, { type: 'music_update', music: m, serverNow: now });
+  }
+
+  private advanceRoomMusic(room: RoomEntry, now: number): void {
+    const m = room.state.music;
+    const next = m.queue.shift() ?? null;
+    if (next) {
+      m.current = next;
+      m.isPlaying = true;
+      m.positionMs = 0;
+      m.updatedAtServerMs = now;
+    } else if (m.current) {
+      m.isPlaying = false;
+      m.positionMs = 0;
+      m.updatedAtServerMs = now;
+    }
+    this.broadcast(room, { type: 'music_update', music: m, serverNow: now });
+  }
+
+  private sanitizeTrack(raw: SpotifyTrackMeta, fallbackAddedBy: string): SpotifyTrackMeta | null {
+    if (!raw || typeof raw.uri !== 'string' || !raw.uri.startsWith('spotify:track:')) {
+      return null;
+    }
+    const uri = raw.uri.trim().slice(0, 64);
+    const title = String(raw.title || '').trim().slice(0, 80);
+    if (!title) return null;
+    const artist = String(raw.artist || 'Bilinmeyen Sanatçı').trim().slice(0, 80);
+    const albumArtUrl =
+      typeof raw.albumArtUrl === 'string' && raw.albumArtUrl.startsWith('https://')
+        ? raw.albumArtUrl.slice(0, 300)
+        : '';
+    const durationMs = Math.max(
+      1000,
+      Math.min(3600_000, Number(raw.durationMs) || 180_000),
+    );
+    const addedBy = String(raw.addedBy || fallbackAddedBy).trim().slice(0, 20) || fallbackAddedBy;
+    return { uri, title, artist, albumArtUrl, durationMs, addedBy };
   }
 
   handleDisconnect(socket: WebSocket): void {

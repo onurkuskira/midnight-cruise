@@ -5,9 +5,12 @@ import { CameraLookController } from './interactions/CameraLookController.ts';
 import { CockpitControls } from './interactions/CockpitControls.ts';
 import { InteractionHUD } from './interactions/InteractionHUD.ts';
 import { LobbyManager } from './lobby/LobbyManager.ts';
+import { SpotifyAuth } from './music/SpotifyAuth.ts';
+import { SpotifyPlayer } from './music/SpotifyPlayer.ts';
+import { SpotifyUI } from './music/SpotifyUI.ts';
 import { NetworkManager } from './network/NetworkManager.ts';
 import { SyncController } from './network/SyncController.ts';
-import { CAR_COLORS } from './shared/constants.ts';
+import { CAR_COLORS, createInitialMusicState } from './shared/constants.ts';
 import { CockpitBuilder } from './vehicle/CockpitBuilder.ts';
 import { SeatManager } from './vehicle/SeatManager.ts';
 import { VehicleController } from './vehicle/VehicleController.ts';
@@ -26,10 +29,17 @@ import { WorldBuilder } from './world/WorldBuilder.ts';
  * Gerçek 3D dünya uzayı spline'ı (slowroads.io mimarisi) üzerinde
  * 5 ana modülü (lobby, network, world, vehicle, interactions) birbirine bağlar.
  */
-function bootstrap(): void {
+async function bootstrap(): Promise<void> {
+  const spotifyAuth = new SpotifyAuth();
+  const authInit = await spotifyAuth.init();
+  if (authInit === 'popup_done') {
+    return;
+  }
+
   const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
   const lobbyRoot = document.getElementById('lobby-root') as HTMLElement;
   const hudRoot = document.getElementById('hud-root') as HTMLElement;
+  const spotifyRoot = document.getElementById('spotify-root') as HTMLElement;
 
   const bus = new EventBus();
   const engine = new Engine(canvas);
@@ -52,9 +62,11 @@ function bootstrap(): void {
   // 45° klasik otomotiv 3/4 ön-sol showroom açısı (hem krom panjur/farlar hem 10 kollu jantlar ve yan profil görünür)
   showcaseCar.group.rotation.y = lobbyRoadSample.yaw + 0.46;
 
-  // 2. Network modülü
+  // 2. Network & Spotify CarPlay modülü
   const network = new NetworkManager(bus);
   const sync = new SyncController(network);
+  const spotifyPlayer = new SpotifyPlayer(spotifyAuth);
+  spotifyPlayer.setServerClock(() => network.getServerNowMs());
 
   // 3. Vehicle modülü (gerçek 3D Ackermann fiziği + manuel 5+N şanzıman + kokpit + sürücü elleri)
   const vehicleController = new VehicleController();
@@ -119,7 +131,7 @@ function bootstrap(): void {
   let bumpSoundCooldown = 0;
 
   const openPauseMenu = (): void => {
-    if (!inSession || hud.isRestStopPanelOpen) return;
+    if (!inSession || hud.isRestStopPanelOpen || spotifyUI.isOpen) return;
     cameraLook.setEnabled(false);
     hud.setPauseMenuOpen(true);
   };
@@ -137,6 +149,8 @@ function bootstrap(): void {
     cockpitControls.setSunglassesOverlayVisible(false);
     if (sunGlareOverlay) sunGlareOverlay.style.opacity = '0';
     vehicleController.setControlsLocked(false);
+    spotifyUI.setOpen(false);
+    void spotifyPlayer.syncWithRoomMusic(createInitialMusicState(), true);
     cameraLook.setEnabled(false);
     hud.hide();
     network.leaveSession();
@@ -147,6 +161,17 @@ function bootstrap(): void {
     lobbyManager.show();
   };
 
+  const spotifyUI = new SpotifyUI(spotifyRoot, spotifyAuth, spotifyPlayer, network, {
+    onOpenChange: (open) => {
+      if (open) {
+        hud.setPauseMenuOpen(false);
+        cameraLook.setEnabled(false);
+      } else if (inSession && !hud.isRestStopPanelOpen && !hud.isPauseMenuOpen) {
+        cameraLook.setEnabled(true);
+      }
+    },
+  });
+
   const hud = new InteractionHUD(hudRoot, bus, network, {
     onSummonRestStop: () => restStops.summonRestStopNow(vehicleController.telemetry.roadS),
     onEnterRestStop: () => restStops.enterRestStop(),
@@ -155,6 +180,7 @@ function bootstrap(): void {
     onToggleMute: toggleMute,
     onVolumeChange: setMasterVolume,
     onTogglePerformanceMode: togglePerformanceMode,
+    onOpenSpotify: () => spotifyUI.toggle(),
     onResumeFromPause: resumeFromPauseMenu,
     onLeaveSession: leaveSessionToLobby,
   });
@@ -195,10 +221,14 @@ function bootstrap(): void {
       }
       if (!actionTag) continue;
 
-      if (actionTag === 'next_track' && network.isDriver) {
-        cockpitBuilder.dashboardDisplay.nextTrack();
-        cockpitBuilder.triggerHandAction('track');
-        ambientAudio.playClick();
+      if (actionTag === 'next_track') {
+        if (network.state.music?.current) {
+          network.nextMusicTrack();
+          cockpitBuilder.triggerHandAction('track');
+          ambientAudio.playClick();
+        } else {
+          spotifyUI.setOpen(true);
+        }
         return true;
       }
       if (actionTag === 'cycle_headlights' && network.isDriver) {
@@ -237,7 +267,7 @@ function bootstrap(): void {
     canvas,
     (locked, userInitiatedExit) => {
       hud.setPointerLocked(locked);
-      if (userInitiatedExit && inSession && !hud.isRestStopPanelOpen) {
+      if (userInitiatedExit && inSession && !hud.isRestStopPanelOpen && !spotifyUI.isOpen) {
         if (hud.isHelpDrawerOpen) {
           hud.toggleMinimalMode();
         } else {
@@ -250,6 +280,9 @@ function bootstrap(): void {
 
   const sunGlareOverlay = document.getElementById('sun-glare-overlay');
   let localGlassesActive = false;
+  let lastGlareOpacity = '';
+  let lastGlareX = '';
+  let lastGlareY = '';
 
   const cockpitControls = new CockpitControls(bus, network, {
     onShiftUp: () => {
@@ -262,7 +295,11 @@ function bootstrap(): void {
       vehicleController.setManualGear(gear);
     },
     onNextTrack: () => {
-      cockpitBuilder.dashboardDisplay.nextTrack();
+      if (network.state?.music?.current) {
+        network.nextMusicTrack();
+      } else {
+        cockpitBuilder.dashboardDisplay.nextTrack();
+      }
       cockpitBuilder.triggerHandAction('track');
       ambientAudio.playClick();
     },
@@ -315,11 +352,13 @@ function bootstrap(): void {
 
   bus.on('lobby:start', ({ config }) => {
     ambientAudio.unlock();
+    spotifyPlayer.unlockAudioElement();
     network.startSession(config);
   });
 
   bus.on('lobby:join', ({ roomCode, playerName, preferredSeat }) => {
     ambientAudio.unlock();
+    spotifyPlayer.unlockAudioElement();
     network.joinSession(roomCode, playerName, preferredSeat);
   });
 
@@ -386,6 +425,13 @@ function bootstrap(): void {
     seatManager.syncPlayers(state.players, network.localPlayerId);
     cockpitControls.applyCockpitVisuals(state.cockpit);
     hud.show();
+    if (spotifyAuth.isAuthenticated) {
+      void spotifyPlayer.ensureConnected();
+    }
+    if (state.music) {
+      void spotifyPlayer.syncWithRoomMusic(state.music, true);
+      spotifyUI.refresh();
+    }
     if (!network.isSolo && network.isDriver) {
       const link = network.getInviteLink();
       if (link) hud.showInviteToast(link, state.roomCode);
@@ -407,6 +453,11 @@ function bootstrap(): void {
 
   bus.on('network:cockpit', ({ cockpit }) => {
     cockpitControls.applyCockpitVisuals(cockpit);
+  });
+
+  bus.on('network:music', ({ music }) => {
+    void spotifyPlayer.syncWithRoomMusic(music);
+    spotifyUI.refresh();
   });
 
   bus.on('network:pose', ({ playerId, headYaw, headPitch }) => {
@@ -477,10 +528,12 @@ function bootstrap(): void {
   window.addEventListener('keydown', (e) => {
     if (!inSession) return;
 
-    // ESC akış önceliği: 1) Mola panelini kapat -> 2) Yardım [H] kapat -> 3) Hızlı Menü aç/kapat
+    // ESC akış önceliği: 1) Spotify CarPlay -> 2) Mola paneli -> 3) Yardım [H] -> 4) Hızlı Menü
     if (e.code === 'Escape' && !e.repeat) {
       e.preventDefault();
-      if (hud.isRestStopPanelOpen) {
+      if (spotifyUI.isOpen) {
+        spotifyUI.setOpen(false);
+      } else if (hud.isRestStopPanelOpen) {
         restStops.leaveRestStop(vehicleController.telemetry.roadS);
       } else if (hud.isHelpDrawerOpen) {
         hud.toggleMinimalMode();
@@ -493,6 +546,10 @@ function bootstrap(): void {
     }
 
     if (e.target instanceof HTMLElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) {
+      return;
+    }
+    if (e.code === 'KeyJ' && !e.repeat) {
+      spotifyUI.toggle();
       return;
     }
     if (e.code === 'KeyM' && !e.repeat) {
@@ -589,13 +646,37 @@ function bootstrap(): void {
     const glareReading = environment.computeSunGlare(engine.camera);
     const effectiveGlare = localGlassesActive ? glareReading.rawGlare * 0.08 : glareReading.rawGlare;
     if (sunGlareOverlay) {
-      sunGlareOverlay.style.setProperty('--sun-x', `${glareReading.screenX.toFixed(1)}%`);
-      sunGlareOverlay.style.setProperty('--sun-y', `${glareReading.screenY.toFixed(1)}%`);
-      sunGlareOverlay.style.opacity = `${Math.min(0.82, effectiveGlare * 0.86).toFixed(3)}`;
+      const opStr = effectiveGlare > 0.005 ? Math.min(0.82, effectiveGlare * 0.86).toFixed(3) : '0';
+      if (opStr !== lastGlareOpacity) {
+        sunGlareOverlay.style.opacity = opStr;
+        lastGlareOpacity = opStr;
+      }
+      if (effectiveGlare > 0.005) {
+        const sx = `${glareReading.screenX.toFixed(1)}%`;
+        const sy = `${glareReading.screenY.toFixed(1)}%`;
+        if (sx !== lastGlareX) {
+          sunGlareOverlay.style.setProperty('--sun-x', sx);
+          lastGlareX = sx;
+        }
+        if (sy !== lastGlareY) {
+          sunGlareOverlay.style.setProperty('--sun-y', sy);
+          lastGlareY = sy;
+        }
+      }
     }
     engine.renderer.toneMappingExposure = localGlassesActive
       ? 1.18
       : 1.3 + effectiveGlare * 0.44;
+
+    // Solo modda çalan Spotify şarkısı bitince kuyruktaki sıradaki şarkıya otomatik geç
+    const roomMusic = network.state.music ?? null;
+    const serverNowMs = network.getServerNowMs();
+    if (network.isSolo && roomMusic?.isPlaying && roomMusic.current) {
+      const elapsedMs = roomMusic.positionMs + Math.max(0, serverNowMs - roomMusic.updatedAtServerMs);
+      if (elapsedMs >= roomMusic.current.durationMs + 700) {
+        network.nextMusicTrack();
+      }
+    }
 
     const jamParticipants = seatManager.getJamParticipants(network.state.players);
     cockpitBuilder.update(
@@ -608,6 +689,8 @@ function bootstrap(): void {
       weather.raining,
       zone.label,
       jamParticipants,
+      roomMusic,
+      serverNowMs,
     );
 
     cockpitBuilder.mirrorRenderer.render(
@@ -629,4 +712,4 @@ function bootstrap(): void {
   engine.start();
 }
 
-bootstrap();
+void bootstrap();

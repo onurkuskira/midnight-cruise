@@ -11,6 +11,7 @@ export interface InteractionHUDCallbacks {
   onToggleMute: () => boolean;
   onVolumeChange: (volume: number) => void;
   onTogglePerformanceMode: () => boolean;
+  onOpenSpotify: () => void;
   onResumeFromPause: () => void;
   onLeaveSession: () => void;
 }
@@ -327,6 +328,10 @@ export class InteractionHUD {
             ${this.performanceMode ? 'PERF: AÇIK' : 'PERF'}
           </button>
           <span class="strip-sep">|</span>
+          <button class="strip-btn spotify-hud-btn" id="open-spotify-btn" title="Spotify CarPlay Müzik Merkezi (J)">
+            ♪ SPOTIFY
+          </button>
+          <span class="strip-sep">|</span>
           <button class="strip-btn" id="summon-reststop-btn" title="Mola noktası (M)">
             MOLA
           </button>
@@ -338,7 +343,7 @@ export class InteractionHUD {
       </div>
 
       <div class="look-hint ${this.pointerLocked || this.helpDrawerOpen || this.pauseMenuOpen ? 'hidden' : ''}" id="look-hint">
-        <strong>Q</strong> Ortala · <strong>H</strong> Tuşlar · <strong>ESC</strong> Menü
+        <strong>Q</strong> Ortala · <strong>J</strong> Spotify · <strong>H</strong> Tuşlar · <strong>ESC</strong> Menü
       </div>
 
       ${
@@ -534,6 +539,9 @@ export class InteractionHUD {
           </div>
 
           <div class="pause-actions">
+            <button type="button" class="topbar-btn pause-action-btn spotify-pause-btn" id="pause-open-spotify">
+              ♪ SPOTIFY CARPLAY [J]
+            </button>
             ${
               inviteLink
                 ? `
@@ -622,6 +630,14 @@ export class InteractionHUD {
     });
 
     this.root.querySelector('#pause-copy-invite')?.addEventListener('click', copyInviteAction);
+
+    this.root.querySelector('#pause-open-spotify')?.addEventListener('click', () => {
+      this.callbacks.onOpenSpotify();
+    });
+
+    this.root.querySelector('#open-spotify-btn')?.addEventListener('click', () => {
+      this.callbacks.onOpenSpotify();
+    });
 
     this.root.querySelector('#pause-leave-btn')?.addEventListener('click', () => {
       this.callbacks.onLeaveSession();

@@ -80,6 +80,23 @@ export interface RestStopState {
   stopName: string;
 }
 
+export interface SpotifyTrackMeta {
+  uri: string;
+  title: string;
+  artist: string;
+  albumArtUrl: string;
+  durationMs: number;
+  addedBy: string;
+}
+
+export interface RoomMusicState {
+  current: SpotifyTrackMeta | null;
+  queue: SpotifyTrackMeta[];
+  isPlaying: boolean;
+  positionMs: number;
+  updatedAtServerMs: number;
+}
+
 export interface RoomState {
   roomCode: string;
   config: RoomConfig;
@@ -87,6 +104,7 @@ export interface RoomState {
   driverId: string;
   cockpit: CockpitState;
   vehicle: VehicleTelemetry;
+  music: RoomMusicState;
   nightHour: number; // 0..24 arası saat (varsayılan 21.5)
   startedAt: number;
   trafficSeed: number; // Tüm oyuncularda deterministik trafik için ortak sunucu seed'i
@@ -121,7 +139,12 @@ export type ClientMessage =
   | { type: 'request_seat_change'; targetSeat: SeatId }
   | { type: 'respond_driver_transfer'; requesterId: string; accept: boolean }
   | { type: 'set_night_hour'; nightHour: number }
-  | { type: 'rest_stop_toggle'; active: boolean };
+  | { type: 'rest_stop_toggle'; active: boolean }
+  | { type: 'music_play_track'; track: SpotifyTrackMeta }
+  | { type: 'music_queue_add'; track: SpotifyTrackMeta }
+  | { type: 'music_toggle_pause' }
+  | { type: 'music_next' }
+  | { type: 'music_seek'; positionMs: number };
 
 export type ServerMessage =
   | { type: 'room_joined'; playerId: string; state: RoomState; serverNow?: number }
@@ -131,6 +154,7 @@ export type ServerMessage =
   | { type: 'vehicle_update'; telemetry: VehicleTelemetry }
   | { type: 'pose_update'; playerId: string; headYaw: number; headPitch: number; handX: number; handY: number }
   | { type: 'cockpit_update'; cockpit: CockpitState }
+  | { type: 'music_update'; music: RoomMusicState; serverNow?: number }
   | { type: 'night_hour_update'; nightHour: number; serverNow?: number }
   | { type: 'driver_transfer_request'; requesterId: string; requesterName: string }
   | { type: 'seat_notice'; message: string }

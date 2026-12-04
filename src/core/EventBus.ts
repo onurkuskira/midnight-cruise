@@ -3,6 +3,7 @@ import type {
   InteractionAction,
   RestStopState,
   RoomConfig,
+  RoomMusicState,
   RoomState,
   SeatId,
   VehicleTelemetry,
@@ -17,6 +18,7 @@ export interface AppEvents {
   'network:state': { state: RoomState };
   'network:vehicle': { telemetry: VehicleTelemetry };
   'network:cockpit': { cockpit: CockpitState };
+  'network:music': { music: RoomMusicState };
   'network:pose': {
     playerId: string;
     headYaw: number;

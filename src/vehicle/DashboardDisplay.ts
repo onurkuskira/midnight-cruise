@@ -1,5 +1,11 @@
 import * as THREE from 'three';
-import type { CockpitState, PlayerState, RestStopState, VehicleTelemetry } from '../shared/types.ts';
+import type {
+  CockpitState,
+  PlayerState,
+  RestStopState,
+  RoomMusicState,
+  VehicleTelemetry,
+} from '../shared/types.ts';
 
 interface SpotifyTrack {
   title: string;
@@ -88,6 +94,8 @@ export class DashboardDisplay {
   private lastCarplayKey = '';
   private trackIndex = 0;
   private trackElapsed = 54;
+  private readonly coverCache = new Map<string, HTMLImageElement>();
+  private readonly coverLoading = new Set<string>();
 
   constructor() {
     this.rpmCanvas = this.createCanvas(256, 256);
@@ -139,11 +147,15 @@ export class DashboardDisplay {
     raining: boolean,
     zoneLabel = 'Gece Şehri',
     players: PlayerState[] = [],
+    liveMusic: RoomMusicState | null = null,
+    serverNowMs = Date.now(),
   ): void {
     const track = PLAYLIST[this.trackIndex];
-    this.trackElapsed += dt;
-    if (this.trackElapsed >= track.durationSec) {
-      this.nextTrack();
+    if (!liveMusic?.current) {
+      this.trackElapsed += dt;
+      if (this.trackElapsed >= track.durationSec) {
+        this.nextTrack();
+      }
     }
 
     // 1. Kadranlar (RPM + Hız) en fazla 12 Hz ve yalnızca anlamlı değişimde çizilir (mipmaps kapalı -> 0 GPU takılması)
@@ -169,12 +181,53 @@ export class DashboardDisplay {
 
     // 2. 768x384 CarPlay ekranı 2 Hz (0.5 sn) veya durum değişiminde güncellenir (GPU yükünü %90+ düşürür!)
     this.carplayRedrawTimer += dt;
-    const carplayStateKey = `${this.trackIndex}_${zoneLabel}_${raining ? 1 : 0}_${players.length}_${restStop?.approaching ? 1 : 0}_${Math.floor(this.trackElapsed)}`;
+    const liveKey = liveMusic?.current
+      ? `${liveMusic.current.uri}_${liveMusic.isPlaying ? 1 : 0}_${liveMusic.queue.length}_${Math.floor(this.computeLiveElapsedSec(liveMusic, serverNowMs))}`
+      : `demo_${this.trackIndex}_${Math.floor(this.trackElapsed)}`;
+    const carplayStateKey = `${liveKey}_${zoneLabel}_${raining ? 1 : 0}_${players.length}_${restStop?.approaching ? 1 : 0}`;
     if (this.carplayRedrawTimer >= 0.5 || carplayStateKey !== this.lastCarplayKey) {
       this.carplayRedrawTimer = 0;
       this.lastCarplayKey = carplayStateKey;
-      this.drawSpotifyCarPlay(telemetry, restStop, nightHour, raining, zoneLabel, players);
+      this.drawSpotifyCarPlay(
+        telemetry,
+        restStop,
+        nightHour,
+        raining,
+        zoneLabel,
+        players,
+        liveMusic,
+        serverNowMs,
+      );
     }
+  }
+
+  private computeLiveElapsedSec(music: RoomMusicState, serverNowMs: number): number {
+    if (!music.current) return 0;
+    const rawMs = music.isPlaying
+      ? music.positionMs + Math.max(0, serverNowMs - music.updatedAtServerMs)
+      : music.positionMs;
+    return Math.max(0, Math.min(music.current.durationMs, rawMs)) / 1000;
+  }
+
+  private getCoverImage(url: string): HTMLImageElement | null {
+    if (!url) return null;
+    const cached = this.coverCache.get(url);
+    if (cached) return cached;
+    if (this.coverLoading.has(url)) return null;
+
+    this.coverLoading.add(url);
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      this.coverLoading.delete(url);
+      this.coverCache.set(url, img);
+      this.lastCarplayKey = '';
+    };
+    img.onerror = () => {
+      this.coverLoading.delete(url);
+    };
+    img.src = url;
+    return null;
   }
 
   private drawRpmDial(rpmNorm: number, cockpit: CockpitState): void {
@@ -365,13 +418,24 @@ export class DashboardDisplay {
     raining: boolean,
     zoneLabel: string,
     players: PlayerState[],
+    liveMusic: RoomMusicState | null = null,
+    serverNowMs = Date.now(),
   ): void {
     const ctx = this.centerCtx;
     const w = this.centerCanvas.width; // 768
     const h = this.centerCanvas.height; // 384
+    const hasLive = Boolean(liveMusic?.current);
+    const liveCur = liveMusic?.current ?? null;
     const track = PLAYLIST[this.trackIndex];
     const nextTrack1 = PLAYLIST[(this.trackIndex + 1) % PLAYLIST.length];
     const nextTrack2 = PLAYLIST[(this.trackIndex + 2) % PLAYLIST.length];
+    const displayTitle = liveCur ? liveCur.title : track.title;
+    const displayArtist = liveCur ? `${liveCur.artist} · ${liveCur.addedBy}` : track.artist;
+    const displayDurationSec = liveCur ? Math.max(1, liveCur.durationMs / 1000) : track.durationSec;
+    const displayElapsedSec =
+      liveCur && liveMusic ? this.computeLiveElapsedSec(liveMusic, serverNowMs) : this.trackElapsed;
+    const displayPlaying = liveCur && liveMusic ? liveMusic.isPlaying : true;
+    const liveCoverImg = liveCur ? this.getCoverImage(liveCur.albumArtUrl) : null;
 
     // 1. Spotify Encore #121212 temel tuval + albüm kapağından beslenen dinamik arka plan gradyanı
     ctx.fillStyle = '#121212';
@@ -517,31 +581,46 @@ export class DashboardDisplay {
     ctx.font = '700 10.5px Inter, system-ui, sans-serif';
     ctx.fillText('SIRADA · ÇALMA LİSTESİ', navX + 14, navY + 214);
 
-    const queueItems = [nextTrack1, nextTrack2];
-    queueItems.forEach((qt, qi) => {
-      const qy = navY + 226 + qi * 54;
-      ctx.fillStyle = '#1f1f1f';
-      ctx.beginPath();
-      ctx.roundRect(navX + 14, qy, navW - 28, 44, 10);
-      ctx.fill();
-
-      ctx.fillStyle = qt.artPrimary;
-      ctx.beginPath();
-      ctx.roundRect(navX + 22, qy + 8, 28, 28, 6);
-      ctx.fill();
-      ctx.fillStyle = '#ffffff';
-      ctx.font = '800 10px Inter, system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(qt.badgeText, navX + 36, qy + 26);
-
+    const liveQueue = liveMusic?.queue || [];
+    const queueItems = hasLive
+      ? liveQueue.slice(0, 2).map((q, idx) => ({
+          title: q.title,
+          artist: q.artist,
+          artPrimary: idx === 0 ? '#1db954' : '#7c3aed',
+          badgeText: String(idx + 1),
+        }))
+      : [nextTrack1, nextTrack2];
+    if (queueItems.length === 0) {
+      ctx.fillStyle = '#8b8b8b';
+      ctx.font = '500 11.5px Inter, system-ui, sans-serif';
       ctx.textAlign = 'left';
-      ctx.fillStyle = '#ffffff';
-      ctx.font = '600 12.5px Inter, system-ui, sans-serif';
-      ctx.fillText(qt.title.slice(0, 18), navX + 58, qy + 20);
-      ctx.fillStyle = '#b3b3b3';
-      ctx.font = '11px Inter, system-ui, sans-serif';
-      ctx.fillText(qt.artist.split('·')[0].trim().slice(0, 20), navX + 58, qy + 36);
-    });
+      ctx.fillText('Sırada parça yok · J ile ekle', navX + 14, navY + 244);
+    } else {
+      queueItems.forEach((qt, qi) => {
+        const qy = navY + 226 + qi * 54;
+        ctx.fillStyle = '#1f1f1f';
+        ctx.beginPath();
+        ctx.roundRect(navX + 14, qy, navW - 28, 44, 10);
+        ctx.fill();
+
+        ctx.fillStyle = qt.artPrimary;
+        ctx.beginPath();
+        ctx.roundRect(navX + 22, qy + 8, 28, 28, 6);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '800 10px Inter, system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(qt.badgeText, navX + 36, qy + 26);
+
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '600 12.5px Inter, system-ui, sans-serif';
+        ctx.fillText(qt.title.slice(0, 18), navX + 58, qy + 20);
+        ctx.fillStyle = '#b3b3b3';
+        ctx.font = '11px Inter, system-ui, sans-serif';
+        ctx.fillText(qt.artist.split('·')[0].trim().slice(0, 20), navX + 58, qy + 36);
+      });
+    }
 
     // 4. Sağ Ana Kart: Spotify Now Playing + Canlı Equalizer + Jam Katılımcıları
     const spX = 334;
@@ -585,47 +664,60 @@ export class DashboardDisplay {
       });
     }
 
-    // Yuvarlatılmış Kare Albüm Kapağı (116x116)
+    // Yuvarlatılmış Kare Albüm Kapağı (116x116) — Gerçek Spotify kapağı yüklüyse doğrudan çizilir!
     const artX = spX + 18;
     const artY = spY + 62;
     const artSize = 116;
-    const artG = ctx.createLinearGradient(artX, artY, artX + artSize, artY + artSize);
-    artG.addColorStop(0, track.artPrimary);
-    artG.addColorStop(1, '#121212');
-    ctx.fillStyle = artG;
-    ctx.beginPath();
-    ctx.roundRect(artX, artY, artSize, artSize, 14);
-    ctx.fill();
+    if (liveCoverImg) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(artX, artY, artSize, artSize, 14);
+      ctx.clip();
+      ctx.drawImage(liveCoverImg, artX, artY, artSize, artSize);
+      ctx.restore();
+    } else {
+      const artG = ctx.createLinearGradient(artX, artY, artX + artSize, artY + artSize);
+      artG.addColorStop(0, hasLive ? '#1db954' : track.artPrimary);
+      artG.addColorStop(1, '#121212');
+      ctx.fillStyle = artG;
+      ctx.beginPath();
+      ctx.roundRect(artX, artY, artSize, artSize, 14);
+      ctx.fill();
 
-    ctx.fillStyle = track.artAccent;
-    ctx.beginPath();
-    ctx.arc(artX + artSize * 0.5, artY + artSize * 0.44, 27, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(18,18,18,0.68)';
-    ctx.fillRect(artX + 14, artY + artSize * 0.52, artSize - 28, 38);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '800 18px Inter, system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(track.badgeText, artX + artSize * 0.5, artY + artSize * 0.74);
+      ctx.fillStyle = hasLive ? '#86efac' : track.artAccent;
+      ctx.beginPath();
+      ctx.arc(artX + artSize * 0.5, artY + artSize * 0.44, 27, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(18,18,18,0.68)';
+      ctx.fillRect(artX + 14, artY + artSize * 0.52, artSize - 28, 38);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '800 18px Inter, system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(hasLive ? 'SP' : track.badgeText, artX + artSize * 0.5, artY + artSize * 0.74);
+    }
 
     // Parça başlığı + canlı 3 çubuklu yeşil Spotify equalizer
     const tx = artX + artSize + 18;
+    const titleStr = displayTitle.length > 19 ? `${displayTitle.slice(0, 18)}…` : displayTitle;
+    const artistStr = displayArtist.length > 28 ? `${displayArtist.slice(0, 27)}…` : displayArtist;
     ctx.textAlign = 'left';
     ctx.fillStyle = '#ffffff';
     ctx.font = '800 22px Inter, system-ui, sans-serif';
-    ctx.fillText(track.title, tx, artY + 34);
+    ctx.fillText(titleStr, tx, artY + 34);
 
     ctx.fillStyle = '#b3b3b3';
     ctx.font = '500 14px Inter, system-ui, sans-serif';
-    ctx.fillText(track.artist, tx, artY + 60);
+    ctx.fillText(artistStr, tx, artY + 60);
 
-    // Canlı yeşil equalizer çubukları + beğenildi ikonu
+    // Canlı yeşil equalizer çubukları
     ctx.fillStyle = '#1ed760';
-    const eqHeights = [
-      8 + Math.abs(Math.sin(this.trackElapsed * 5.2)) * 10,
-      6 + Math.abs(Math.sin(this.trackElapsed * 6.8 + 1.2)) * 12,
-      7 + Math.abs(Math.cos(this.trackElapsed * 4.5 + 2.1)) * 10,
-    ];
+    const eqHeights = displayPlaying
+      ? [
+          8 + Math.abs(Math.sin(displayElapsedSec * 5.2)) * 10,
+          6 + Math.abs(Math.sin(displayElapsedSec * 6.8 + 1.2)) * 12,
+          7 + Math.abs(Math.cos(displayElapsedSec * 4.5 + 2.1)) * 10,
+        ]
+      : [4, 4, 4];
     eqHeights.forEach((eh, ei) => {
       ctx.beginPath();
       ctx.roundRect(tx + ei * 7, artY + 102 - eh, 4.5, eh, 2);
@@ -634,13 +726,21 @@ export class DashboardDisplay {
 
     ctx.fillStyle = '#1ed760';
     ctx.font = '600 12px Inter, system-ui, sans-serif';
-    ctx.fillText('Şimdi Çalıyor · P: Sonraki', tx + 28, artY + 99);
+    ctx.fillText(
+      hasLive
+        ? displayPlaying
+          ? 'Spotify Canlı · J: Müzik'
+          : 'Duraklatıldı · J: Müzik'
+        : 'J: Spotify Bağla · P: Sonraki',
+      tx + 28,
+      artY + 99,
+    );
 
     // Akıcı Spotify İlerleme Çubuğu
     const barX = spX + 20;
     const barY = spY + 210;
     const barW = spW - 40;
-    const progress = Math.min(1, this.trackElapsed / track.durationSec);
+    const progress = Math.min(1, displayElapsedSec / displayDurationSec);
 
     ctx.fillStyle = '#3e3e3e';
     ctx.beginPath();
@@ -660,9 +760,9 @@ export class DashboardDisplay {
     ctx.fillStyle = '#b3b3b3';
     ctx.font = '600 12px monospace';
     ctx.textAlign = 'left';
-    ctx.fillText(this.formatSec(this.trackElapsed), barX, barY + 24);
+    ctx.fillText(this.formatSec(displayElapsedSec), barX, barY + 24);
     ctx.textAlign = 'right';
-    ctx.fillText(this.formatSec(track.durationSec), barX + barW, barY + 24);
+    ctx.fillText(this.formatSec(displayDurationSec), barX + barW, barY + 24);
 
     // Alt Otomotiv HMI Kontrolleri + Canlı Vites/RPM Hapı
     const ctrlY = spY + 286;
@@ -674,8 +774,17 @@ export class DashboardDisplay {
     ctx.fill();
 
     ctx.fillStyle = '#121212';
-    ctx.fillRect(ctrlX - 7, ctrlY - 8, 4.5, 16);
-    ctx.fillRect(ctrlX + 2.5, ctrlY - 8, 4.5, 16);
+    if (displayPlaying) {
+      ctx.fillRect(ctrlX - 7, ctrlY - 8, 4.5, 16);
+      ctx.fillRect(ctrlX + 2.5, ctrlY - 8, 4.5, 16);
+    } else {
+      ctx.beginPath();
+      ctx.moveTo(ctrlX - 5, ctrlY - 8);
+      ctx.lineTo(ctrlX + 9, ctrlY);
+      ctx.lineTo(ctrlX - 5, ctrlY + 8);
+      ctx.closePath();
+      ctx.fill();
+    }
 
     ctx.fillStyle = '#b3b3b3';
     ctx.font = '22px system-ui, sans-serif';

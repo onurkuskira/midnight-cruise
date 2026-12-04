@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { existsSync, readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 import path from 'node:path';
@@ -9,6 +10,28 @@ import { RoomManager } from './RoomManager.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(__dirname, '..');
+
+// Yerel geliştirme için opsiyonel .env dosyasını harici paket olmadan yükle
+const envFile = path.join(PROJECT_ROOT, '.env');
+if (existsSync(envFile)) {
+  try {
+    const rawEnv = readFileSync(envFile, 'utf-8');
+    for (const line of rawEnv.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      const eq = trimmed.indexOf('=');
+      if (eq <= 0) continue;
+      const key = trimmed.slice(0, eq).trim();
+      const val = trimmed.slice(eq + 1).trim().replace(/^["']|["']$/g, '');
+      if (key && !(key in process.env)) {
+        process.env[key] = val;
+      }
+    }
+  } catch {
+    // .env okunamazsa ortam değişkenleriyle devam et
+  }
+}
+
 const DIST_DIR = path.resolve(PROJECT_ROOT, 'dist');
 const ASSETS_DIR = path.resolve(PROJECT_ROOT, 'assets');
 const PORT = Number(process.env.PORT || 5173);
@@ -78,6 +101,19 @@ const httpServer = createServer(async (req, res) => {
       return;
     }
 
+    if (pathname === '/api/config') {
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+      });
+      res.end(
+        JSON.stringify({
+          spotifyClientId: (process.env.SPOTIFY_CLIENT_ID || '').trim(),
+        }),
+      );
+      return;
+    }
+
     if (pathname === '/api/assets') {
       let hasCockpitGlb = false;
       try {
@@ -103,8 +139,8 @@ const httpServer = createServer(async (req, res) => {
         fullPath = candidate;
         cacheHeader = 'public, max-age=3600';
       }
-    } else if (pathname === '/' || pathname === '/index.html') {
-      // 2. Vite ile derlenmiş prodüksiyon HTML (tek sıkıştırılmış bundle'a işaret eder)
+    } else if (pathname === '/' || pathname === '/index.html' || pathname === '/spotify/callback') {
+      // 2. Vite/esbuild prodüksiyon HTML (tek sıkıştırılmış bundle + Spotify OAuth callback)
       fullPath = path.resolve(DIST_DIR, 'index.html');
       cacheHeader = 'no-cache';
     } else if (pathname.startsWith('/assets/')) {
@@ -208,6 +244,21 @@ wss.on('connection', (socket) => {
           break;
         case 'set_night_hour':
           rooms.handleNightHourChange(socket, msg.nightHour);
+          break;
+        case 'music_play_track':
+          rooms.handleMusicPlayTrack(socket, msg.track);
+          break;
+        case 'music_queue_add':
+          rooms.handleMusicQueueAdd(socket, msg.track);
+          break;
+        case 'music_toggle_pause':
+          rooms.handleMusicTogglePause(socket);
+          break;
+        case 'music_next':
+          rooms.handleMusicNext(socket);
+          break;
+        case 'music_seek':
+          rooms.handleMusicSeek(socket, msg.positionMs);
           break;
         case 'rest_stop_toggle':
           break;
