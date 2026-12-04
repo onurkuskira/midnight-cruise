@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CityBuilder } from './CityBuilder.ts';
 import type { RoadSpline } from './RoadSpline.ts';
 import { RouteDirector, type RouteZoneInfo } from './RouteDirector.ts';
@@ -74,7 +75,10 @@ export class WorldBuilder {
   private readonly lampHousingGeo = new THREE.BoxGeometry(0.68, 0.12, 0.28);
   private readonly lampBulbGeo = new THREE.BoxGeometry(0.54, 0.06, 0.22);
   private readonly lampPoolGeo = new THREE.PlaneGeometry(7.8, 10.5);
-  private readonly canopyGeo: THREE.BufferGeometry;
+  private canopyGeo: THREE.BufferGeometry;
+  private sculptedLampPostGeo: THREE.BufferGeometry | null = null;
+  private sculptedLampLensGeo: THREE.BufferGeometry | null = null;
+  private readonly gltfLoader = new GLTFLoader();
 
   private readonly restStopSignTex: THREE.CanvasTexture;
   private readonly advanceSignTex: THREE.CanvasTexture;
@@ -90,9 +94,10 @@ export class WorldBuilder {
       map: asphalt.albedo,
       roughnessMap: asphalt.roughness,
       bumpMap: asphalt.bump,
-      bumpScale: 0.036,
-      roughness: 0.42,
-      metalness: 0.16,
+      bumpScale: 0.042,
+      roughness: 0.34,
+      metalness: 0.22,
+      envMapIntensity: 1.28,
     });
 
     this.sidewalkMat = new THREE.MeshStandardMaterial({
@@ -187,6 +192,48 @@ export class WorldBuilder {
 
     scene.add(this.group);
     this.update(0, 0, new THREE.Vector3(0, 0, 0), 8);
+    void this.loadBlenderEnvProps();
+  }
+
+  private async loadBlenderEnvProps(): Promise<void> {
+    try {
+      const gltf = await this.gltfLoader.loadAsync('/assets/models/env_props.glb');
+      const extractGeo = (name: string): THREE.BufferGeometry | null => {
+        const obj = gltf.scene.getObjectByName(name);
+        if (obj instanceof THREE.Mesh && obj.geometry) {
+          const g = obj.geometry.clone();
+          g.userData.shared = true;
+          return g;
+        }
+        return null;
+      };
+
+      const lampPost = extractGeo('LampPostSculpted');
+      const lampLens = extractGeo('LampLensSculpted');
+      const boulevardCanopy = extractGeo('BoulevardCanopySculpted');
+      const palmCrown = extractGeo('PalmCrownSculpted');
+      const pineTier = extractGeo('PineTierSculpted');
+
+      if (lampPost && lampLens) {
+        this.sculptedLampPostGeo = lampPost;
+        this.sculptedLampLensGeo = lampLens;
+      }
+      if (boulevardCanopy) {
+        this.canopyGeo = boulevardCanopy;
+      }
+      this.scenicBuilder.applyBlenderProps(palmCrown, pineTier, boulevardCanopy);
+
+      // Başlangıçta oluşturulmuş ilk chunk'ları da anında yeni Blender sokak lambası & ağaçlarına yükselt
+      const existingEntries = Array.from(this.chunks.values());
+      for (const chunk of existingEntries) {
+        const customName = this.restStopBays.get(chunk.index)?.name;
+        this.disposeChunk(chunk);
+        this.chunks.delete(chunk.index);
+        this.createChunk(chunk.index, chunk.hasRestStop, customName);
+      }
+    } catch {
+      // env_props.glb yüklenemezse yerleşik geometriler sessizce korunur
+    }
   }
 
   /**
@@ -209,9 +256,10 @@ export class WorldBuilder {
   }
 
   setWetAsphalt(wet: boolean): void {
-    // Yumuşak dağılmış nemli asfalt parıltısı (ayna gibi sert yansıma yerine)
-    this.roadMat.roughness = wet ? 0.38 : 0.78;
-    this.roadMat.metalness = wet ? 0.18 : 0.06;
+    // Islak gece asfaltı parıltısı — gökyüzü ve sokak lambalarını yumuşakça yansıtır (ayna sertliği yok)
+    this.roadMat.roughness = wet ? 0.30 : 0.72;
+    this.roadMat.metalness = wet ? 0.24 : 0.08;
+    this.roadMat.envMapIntensity = wet ? 1.35 : 0.85;
   }
 
   scheduleRestStopAhead(currentS: number, stopName: string): WorldRestStopBay {
@@ -782,6 +830,7 @@ export class WorldBuilder {
     const lampArmMatrices: THREE.Matrix4[] = [];
     const lampHousingMatrices: THREE.Matrix4[] = [];
     const lampBulbMatrices: THREE.Matrix4[] = [];
+    const sculptedLampMatrices: THREE.Matrix4[] = [];
     const lampPoolMatrices: THREE.Matrix4[] = [];
 
     // A) Korkuluk dikmeleri (her 8 metrede bir) + kenar kedi gözü reflektörleri (InstancedMesh!)
@@ -826,37 +875,46 @@ export class WorldBuilder {
         dummy.rotation.order = 'YXZ';
         dummy.scale.set(1, 1, 1);
 
-        dummy.position.set(baseX, baseY + 3.8, baseZ);
-        dummy.rotation.set(0, sample.yaw, 0);
-        dummy.updateMatrix();
-        lampPoleMatrices.push(dummy.matrix.clone());
-
-        dummy.position.set(baseX, baseY + 0.45, baseZ);
-        dummy.updateMatrix();
-        lampCollarMatrices.push(dummy.matrix.clone());
-
-        const armOff = -side * 1.05;
-        dummy.position.set(
-          baseX + sample.right.x * armOff,
-          baseY + 7.55,
-          baseZ + sample.right.z * armOff,
-        );
-        dummy.updateMatrix();
-        lampArmMatrices.push(dummy.matrix.clone());
-
-        const headOff = -side * 2.0;
+        const headOff = -side * 2.02;
         lampWorld.set(
           baseX + sample.right.x * headOff,
           baseY + 7.52,
           baseZ + sample.right.z * headOff,
         );
-        dummy.position.copy(lampWorld);
-        dummy.updateMatrix();
-        lampHousingMatrices.push(dummy.matrix.clone());
 
-        dummy.position.set(lampWorld.x, baseY + 7.45, lampWorld.z);
-        dummy.updateMatrix();
-        lampBulbMatrices.push(dummy.matrix.clone());
+        if (this.sculptedLampPostGeo && this.sculptedLampLensGeo) {
+          // Blender kuğu boyunlu kobra başlık sokak lambası (5 yerine 2 InstancedMesh -> %60 daha az draw call!)
+          dummy.position.set(baseX, baseY, baseZ);
+          dummy.rotation.set(0, sample.yaw + (side === 1 ? Math.PI : 0), 0);
+          dummy.updateMatrix();
+          sculptedLampMatrices.push(dummy.matrix.clone());
+        } else {
+          dummy.position.set(baseX, baseY + 3.8, baseZ);
+          dummy.rotation.set(0, sample.yaw, 0);
+          dummy.updateMatrix();
+          lampPoleMatrices.push(dummy.matrix.clone());
+
+          dummy.position.set(baseX, baseY + 0.45, baseZ);
+          dummy.updateMatrix();
+          lampCollarMatrices.push(dummy.matrix.clone());
+
+          const armOff = -side * 1.05;
+          dummy.position.set(
+            baseX + sample.right.x * armOff,
+            baseY + 7.55,
+            baseZ + sample.right.z * armOff,
+          );
+          dummy.updateMatrix();
+          lampArmMatrices.push(dummy.matrix.clone());
+
+          dummy.position.copy(lampWorld);
+          dummy.updateMatrix();
+          lampHousingMatrices.push(dummy.matrix.clone());
+
+          dummy.position.set(lampWorld.x, baseY + 7.45, lampWorld.z);
+          dummy.updateMatrix();
+          lampBulbMatrices.push(dummy.matrix.clone());
+        }
 
         const halo = new THREE.Sprite(this.glowSpriteMat);
         halo.position.set(lampWorld.x, baseY + 7.42, lampWorld.z);
@@ -922,11 +980,16 @@ export class WorldBuilder {
     this.addInstancedMesh(chunkGroup, this.postGeo, this.barrierMat, postMatrices);
     this.addInstancedMesh(chunkGroup, this.reflectorGeo, this.reflectorWhiteMat, whiteRefMatrices);
     this.addInstancedMesh(chunkGroup, this.reflectorGeo, this.reflectorAmberMat, amberRefMatrices);
-    this.addInstancedMesh(chunkGroup, this.lampPoleGeo, this.poleMat, lampPoleMatrices);
-    this.addInstancedMesh(chunkGroup, this.lampCollarGeo, this.poleMat, lampCollarMatrices);
-    this.addInstancedMesh(chunkGroup, this.lampArmGeo, this.poleMat, lampArmMatrices);
-    this.addInstancedMesh(chunkGroup, this.lampHousingGeo, this.poleMat, lampHousingMatrices);
-    this.addInstancedMesh(chunkGroup, this.lampBulbGeo, this.bulbMat, lampBulbMatrices);
+    if (this.sculptedLampPostGeo && this.sculptedLampLensGeo && sculptedLampMatrices.length > 0) {
+      this.addInstancedMesh(chunkGroup, this.sculptedLampPostGeo, this.poleMat, sculptedLampMatrices);
+      this.addInstancedMesh(chunkGroup, this.sculptedLampLensGeo, this.bulbMat, sculptedLampMatrices);
+    } else {
+      this.addInstancedMesh(chunkGroup, this.lampPoleGeo, this.poleMat, lampPoleMatrices);
+      this.addInstancedMesh(chunkGroup, this.lampCollarGeo, this.poleMat, lampCollarMatrices);
+      this.addInstancedMesh(chunkGroup, this.lampArmGeo, this.poleMat, lampArmMatrices);
+      this.addInstancedMesh(chunkGroup, this.lampHousingGeo, this.poleMat, lampHousingMatrices);
+      this.addInstancedMesh(chunkGroup, this.lampBulbGeo, this.bulbMat, lampBulbMatrices);
+    }
     this.addInstancedMesh(chunkGroup, this.lampPoolGeo, this.poolMat, lampPoolMatrices);
     this.addInstancedMesh(chunkGroup, this.bollardGeo, this.bollardMat, bollardMatrices);
     this.addInstancedMesh(chunkGroup, this.trunkGeo, this.trunkMat, trunkMatrices);

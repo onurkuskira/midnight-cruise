@@ -42,8 +42,10 @@ export class CockpitBuilder {
   private readonly shiftKnobTmp = new THREE.Vector3();
 
   private steeringWheel = new THREE.Group();
+  private proceduralWheelVisuals = new THREE.Group();
   private steeringWheelNode: THREE.Object3D | null = null;
   private gearShifter = new THREE.Group();
+  private proceduralShell = new THREE.Group();
   private proceduralInterior = new THREE.Group();
   private externalGlbRoot: THREE.Object3D | null = null;
   private readonly gltfLoader = new GLTFLoader();
@@ -124,44 +126,57 @@ export class CockpitBuilder {
     this.steeringWheelNode = null;
     this.externalGlbRoot = null;
     this.proceduralInterior = new THREE.Group();
-    this.root.add(this.proceduralInterior);
+    this.proceduralShell = new THREE.Group();
+    this.root.add(this.proceduralInterior, this.proceduralShell);
 
     const driverX = steeringSide === 'left' ? -0.52 : 0.52;
     const passengerX = -driverX;
 
     const woodTex = this.createWoodTexture();
     const leatherTex = this.createLeatherTexture();
+    const leatherBumpTex = this.createLeatherBumpTexture();
     const seatRibTex = this.createSeatRibTexture();
     const climateTex = this.createClimateDisplayTexture();
 
-    const bodyMat = new THREE.MeshStandardMaterial({
+    const bodyMat = new THREE.MeshPhysicalMaterial({
       color: new THREE.Color(carColorHex),
-      metalness: 0.75,
-      roughness: 0.22,
+      metalness: 0.72,
+      roughness: 0.2,
+      clearcoat: 0.92,
+      clearcoatRoughness: 0.08,
+      envMapIntensity: 1.45,
     });
     const saddleLeatherMat = new THREE.MeshStandardMaterial({
       color: 0x764526,
       map: leatherTex,
-      roughness: 0.62,
-      metalness: 0.06,
+      bumpMap: leatherBumpTex,
+      bumpScale: 0.008,
+      roughness: 0.58,
+      metalness: 0.05,
     });
     const ribbedSeatMat = new THREE.MeshStandardMaterial({
       color: 0x7c4a2a,
       map: seatRibTex,
-      roughness: 0.66,
+      bumpMap: leatherBumpTex,
+      bumpScale: 0.006,
+      roughness: 0.62,
       metalness: 0.04,
     });
     const darkLeatherMat = new THREE.MeshStandardMaterial({
       color: 0x3b2113,
       map: leatherTex,
-      roughness: 0.68,
-      metalness: 0.06,
+      bumpMap: leatherBumpTex,
+      bumpScale: 0.008,
+      roughness: 0.64,
+      metalness: 0.05,
     });
-    const walnutWoodMat = new THREE.MeshStandardMaterial({
+    const walnutWoodMat = new THREE.MeshPhysicalMaterial({
       color: 0x62361a,
       map: woodTex,
-      roughness: 0.28,
-      metalness: 0.16,
+      roughness: 0.24,
+      metalness: 0.12,
+      clearcoat: 0.78,
+      clearcoatRoughness: 0.12,
     });
     const chromeMat = new THREE.MeshStandardMaterial({
       color: 0xe2e8f0,
@@ -231,9 +246,139 @@ export class CockpitBuilder {
     tailGlow.position.set(0, 0.65, 2.3);
     this.root.add(tailGlow);
 
-    // Blender'dan aktarılmış klasik Cabrio deri koltuklarını (cabrio_bucket_seat.glb) ve varsa tam cockpit.glb'yi yükle
+    // Blender 5.3.0 sculpted GT kabin kabuğu, Nardi direksiyon, deri koltuklar ve konsol Ray-Ban Pilot gözlüğünü yükle
     void this.tryLoadBlenderBucketSeats();
+    void this.tryLoadBlenderCockpitAssets(carColorHex, leatherTex, leatherBumpTex, woodTex);
     void this.tryLoadBlenderGlb(carColorHex, steeringSide);
+  }
+
+  private async tryLoadBlenderCockpitAssets(
+    carColorHex: string,
+    leatherTex: THREE.CanvasTexture,
+    leatherBumpTex: THREE.CanvasTexture,
+    woodTex: THREE.CanvasTexture,
+  ): Promise<void> {
+    const [shellGltf, wheelGltf, aviatorGltf] = await Promise.all([
+      this.gltfLoader.loadAsync('/assets/models/cockpit_shell.glb').catch(() => null),
+      this.gltfLoader.loadAsync('/assets/models/steering_wheel_gt.glb').catch(() => null),
+      this.gltfLoader.loadAsync('/assets/models/rayban_aviator.glb').catch(() => null),
+    ]);
+
+    if (shellGltf) {
+      const shell = shellGltf.scene;
+      const bodyPaintMat = new THREE.MeshPhysicalMaterial({
+        color: new THREE.Color(carColorHex),
+        metalness: 0.72,
+        roughness: 0.19,
+        clearcoat: 0.94,
+        clearcoatRoughness: 0.07,
+        envMapIntensity: 1.5,
+        fog: false,
+      });
+
+      shell.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh)) return;
+        const m = obj.material;
+        if (!(m instanceof THREE.MeshStandardMaterial)) return;
+        if (m.name === 'BodyPaint') {
+          obj.material = bodyPaintMat;
+        } else if (m.name === 'DashLeatherMat') {
+          m.map = leatherTex;
+          m.bumpMap = leatherBumpTex;
+          m.bumpScale = 0.008;
+          m.roughness = 0.56;
+          m.metalness = 0.05;
+          m.color.setHex(0x8a522e);
+          m.needsUpdate = true;
+        } else if (m.name === 'DarkLeatherMat') {
+          m.map = leatherTex;
+          m.bumpMap = leatherBumpTex;
+          m.bumpScale = 0.008;
+          m.roughness = 0.64;
+          m.color.setHex(0x462818);
+          m.needsUpdate = true;
+        } else if (m.name === 'WalnutTrimMat') {
+          obj.material = new THREE.MeshPhysicalMaterial({
+            color: 0x6b3a1c,
+            map: woodTex,
+            roughness: 0.22,
+            metalness: 0.1,
+            clearcoat: 0.82,
+            clearcoatRoughness: 0.1,
+            fog: false,
+          });
+        } else if (m.name === 'ChromeTrimMat') {
+          m.roughness = 0.11;
+          m.metalness = 0.96;
+          m.envMapIntensity = 1.55;
+        } else if (m.name === 'SideMirrorGlassMat') {
+          m.roughness = 0.05;
+          m.metalness = 0.96;
+          m.envMapIntensity = 1.65;
+        }
+      });
+
+      this.cockpitLighting.calibrateInteriorMaterials(shell);
+      this.proceduralShell.visible = false;
+      this.root.add(shell);
+    }
+
+    if (wheelGltf) {
+      const wheelModel = wheelGltf.scene;
+      wheelModel.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh)) return;
+        const m = obj.material;
+        if (!(m instanceof THREE.MeshStandardMaterial)) return;
+        if (m.name === 'WheelWalnutMat') {
+          obj.material = new THREE.MeshPhysicalMaterial({
+            color: 0x663618,
+            map: woodTex,
+            roughness: 0.2,
+            metalness: 0.08,
+            clearcoat: 0.85,
+            clearcoatRoughness: 0.1,
+            fog: false,
+          });
+        } else if (m.name === 'WheelLeatherMat') {
+          m.map = leatherTex;
+          m.bumpMap = leatherBumpTex;
+          m.bumpScale = 0.007;
+          m.color.setHex(0x7d4928);
+          m.roughness = 0.56;
+          m.needsUpdate = true;
+        } else if (m.name === 'WheelChromeMat' || m.name === 'WheelCrestGold') {
+          m.envMapIntensity = 1.5;
+        }
+      });
+      this.cockpitLighting.calibrateInteriorMaterials(wheelModel);
+      this.proceduralWheelVisuals.visible = false;
+      this.steeringWheel.add(wheelModel);
+    }
+
+    if (aviatorGltf) {
+      const trayAviator = aviatorGltf.scene;
+      trayAviator.traverse((obj) => {
+        obj.userData.interactAction = 'toggle_sunglasses';
+        if (!(obj instanceof THREE.Mesh)) return;
+        const m = obj.material;
+        if (m instanceof THREE.MeshStandardMaterial) {
+          m.fog = false;
+          if (m.name === 'AviatorLensMat') {
+            m.transparent = true;
+            m.opacity = 0.84;
+            m.roughness = 0.06;
+            m.metalness = 0.34;
+            m.envMapIntensity = 1.4;
+          } else if (m.name === 'AviatorGoldMat') {
+            m.envMapIntensity = 1.45;
+          }
+        }
+      });
+      trayAviator.scale.setScalar(1.06);
+      trayAviator.rotation.set(0.08, Math.PI, 0);
+      this.sunglassesMesh.clear();
+      this.sunglassesMesh.add(trayAviator);
+    }
   }
 
   private async tryLoadBlenderBucketSeats(): Promise<void> {
@@ -432,19 +577,19 @@ export class CockpitBuilder {
     const hood = new THREE.Mesh(hoodGeo, bodyMat);
     hood.position.set(0, 0.83, -2.68);
     hood.rotation.x = 0.04;
-    this.root.add(hood);
+    this.proceduralShell.add(hood);
 
     // Sağ & sol yuvarlak aerodinamik dış yan aynalar (geniş kapı hizasında)
     for (const side of [-1, 1]) {
       const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.16, 10), chromeMat);
       stalk.rotation.z = side * -1.15;
       stalk.position.set(side * 1.11, 0.97, -0.62);
-      this.root.add(stalk);
+      this.proceduralShell.add(stalk);
 
       const cap = new THREE.Mesh(new THREE.SphereGeometry(0.08, 16, 12), bodyMat);
       cap.scale.set(1.4, 0.74, 0.84);
       cap.position.set(side * 1.21, 1.0, -0.61);
-      this.root.add(cap);
+      this.proceduralShell.add(cap);
 
       const mirrorFace = new THREE.Mesh(
         new THREE.CircleGeometry(0.066, 18),
@@ -453,13 +598,13 @@ export class CockpitBuilder {
       mirrorFace.scale.set(1.3, 0.7, 1);
       mirrorFace.position.set(side * 1.21, 1.0, -0.548);
       mirrorFace.rotation.y = side * -0.18;
-      this.root.add(mirrorFace);
+      this.proceduralShell.add(mirrorFace);
     }
 
     // Ön cam alt ızgara şeridi (cowl)
     const cowl = new THREE.Mesh(new THREE.BoxGeometry(2.08, 0.05, 0.16), pianoBlackMat);
     cowl.position.set(0, 0.91, -0.96);
-    this.root.add(cowl);
+    this.proceduralShell.add(cowl);
   }
 
   private buildSculptedDashboard(
@@ -490,25 +635,25 @@ export class CockpitBuilder {
     dashGeo.rotateY(-Math.PI);
 
     const dashMain = new THREE.Mesh(dashGeo, saddleLeatherMat);
-    this.root.add(dashMain);
+    this.proceduralShell.add(dashMain);
 
     const underDash = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.18, 0.42), darkLeatherMat);
     underDash.position.set(0, 0.64, -0.68);
-    this.root.add(underDash);
+    this.proceduralShell.add(underDash);
 
     // Geniş ceviz ahşap ön konsol şeridi + üst/alt ince krom çıta
     const woodStrip = new THREE.Mesh(new THREE.BoxGeometry(2.02, 0.145, 0.036), walnutWoodMat);
     woodStrip.position.set(0, 0.855, -0.378);
     woodStrip.rotation.x = -0.09;
-    this.root.add(woodStrip);
+    this.proceduralShell.add(woodStrip);
 
     const topTrim = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.01, 0.022), chromeMat);
     topTrim.position.set(0, 0.93, -0.372);
-    this.root.add(topTrim);
+    this.proceduralShell.add(topTrim);
 
     const bottomTrim = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.01, 0.022), chromeMat);
     bottomTrim.position.set(0, 0.782, -0.382);
-    this.root.add(bottomTrim);
+    this.proceduralShell.add(bottomTrim);
   }
 
   private buildInstrumentCluster(
@@ -636,33 +781,36 @@ export class CockpitBuilder {
       this.root.add(band);
     }
 
-    // Klasik 3 kollu konyak deri + fırçalanmış krom direksiyon simidi (Image 4)
+    // Klasik 3 kollu konyak deri + fırçalanmış krom direksiyon simidi (steering_wheel_gt.glb yüklenince yedek gizlenir)
     this.steeringWheel = new THREE.Group();
     this.steeringWheel.position.set(driverX, 0.885, -0.3);
     this.steeringWheel.rotation.x = -0.36;
 
+    this.proceduralWheelVisuals = new THREE.Group();
+    this.steeringWheel.add(this.proceduralWheelVisuals);
+
     // Pürüzsüz dairesel deri simit
     const rim = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.0185, 18, 48), saddleLeatherMat);
-    this.steeringWheel.add(rim);
+    this.proceduralWheelVisuals.add(rim);
 
     // Simit iç ince krom şerit detayı
     const innerRimAccent = new THREE.Mesh(new THREE.TorusGeometry(0.147, 0.0028, 8, 42), chromeMat);
     innerRimAccent.position.z = 0.006;
-    this.steeringWheel.add(innerRimAccent);
+    this.proceduralWheelVisuals.add(innerRimAccent);
 
     // Düzgün yuvarlak deri korna göbeği + krom halka + klasik 3 yıldız amblemi
     const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.052, 0.032, 28), saddleLeatherMat);
     hub.rotation.x = Math.PI / 2;
     hub.position.z = 0.008;
-    this.steeringWheel.add(hub);
+    this.proceduralWheelVisuals.add(hub);
 
     const hubRing = new THREE.Mesh(new THREE.TorusGeometry(0.043, 0.004, 12, 32), chromeMat);
     hubRing.position.z = 0.025;
-    this.steeringWheel.add(hubRing);
+    this.proceduralWheelVisuals.add(hubRing);
 
     const emblemRing = new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.0025, 10, 24), chromeMat);
     emblemRing.position.z = 0.027;
-    this.steeringWheel.add(emblemRing);
+    this.proceduralWheelVisuals.add(emblemRing);
 
     // Konikleştirilmiş 3 zarif krom kol (sol, sağ, alt)
     const makeSpoke = (len: number, wInner: number, wOuter: number): THREE.Mesh => {
@@ -694,7 +842,7 @@ export class CockpitBuilder {
     spokeBottom.rotation.z = Math.PI;
     spokeBottom.position.set(0, -0.048, -0.004);
 
-    this.steeringWheel.add(spokeLeft, spokeRight, spokeBottom);
+    this.proceduralWheelVisuals.add(spokeLeft, spokeRight, spokeBottom);
     this.root.add(this.steeringWheel);
 
     // Birinci şahıs sürücü ellerini direksiyona (sol el) ve serbest konsola (sağ el) bağla
@@ -811,17 +959,17 @@ export class CockpitBuilder {
     tunnelGeo.translate(0, 0, -0.15);
     tunnelGeo.rotateY(-Math.PI / 2);
     const tunnel = new THREE.Mesh(tunnelGeo, saddleLeatherMat);
-    this.root.add(tunnel);
+    this.proceduralShell.add(tunnel);
 
     // Ceviz ahşap orta konsol üst plakası (tünel sınırları içinde tam hizalı)
     const woodDeck = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.014, 0.78), walnutWoodMat);
     woodDeck.position.set(0, 0.604, 0.09);
-    this.root.add(woodDeck);
+    this.proceduralShell.add(woodDeck);
 
     // Arka yolcular için şık deri kolçak kutusu (arka koltukla 20 cm ferah diz mesafesi)
     const armrestBox = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.12, 0.34), saddleLeatherMat);
     armrestBox.position.set(0, 0.665, 0.34);
-    this.root.add(armrestBox);
+    this.proceduralShell.add(armrestBox);
 
     // 5. Klasik Cabrio Krom H-Gate Manuel Vites Kulesi (z = -0.10, CarPlay'in 22 cm gerisinde ve 12 cm altında — sıfır temas!)
     const turretBase = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.055, 0.18), saddleLeatherMat);
@@ -936,7 +1084,7 @@ export class CockpitBuilder {
         new THREE.Vector3(side * 0.945, 1.5, -0.45),
       ]);
       const aPillar = new THREE.Mesh(new THREE.TubeGeometry(curve, 16, 0.036, 10, false), darkLeatherMat);
-      this.root.add(aPillar);
+      this.proceduralShell.add(aPillar);
 
       // Cabrio zarif dış krom ön cam çerçeve çıtası
       const chromePillarCurve = new THREE.CatmullRomCurve3([
@@ -944,31 +1092,31 @@ export class CockpitBuilder {
         new THREE.Vector3(side * 1.018, 1.24, -0.68),
         new THREE.Vector3(side * 0.968, 1.505, -0.47),
       ]);
-      this.root.add(
+      this.proceduralShell.add(
         new THREE.Mesh(new THREE.TubeGeometry(chromePillarCurve, 14, 0.012, 8, false), chromeMat),
       );
 
       // Kapı iç panelleri (cabrio bel hattı + ceviz ahşap + krom üst çıta)
       const doorPanel = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.6, 2.34), saddleLeatherMat);
       doorPanel.position.set(side * 1.05, 0.63, 0.36);
-      this.root.add(doorPanel);
+      this.proceduralShell.add(doorPanel);
 
       const armrest = new THREE.Mesh(new THREE.CapsuleGeometry(0.04, 0.72, 6, 12), darkLeatherMat);
       armrest.rotation.x = Math.PI / 2;
       armrest.position.set(side * 0.995, 0.74, -0.02);
-      this.root.add(armrest);
+      this.proceduralShell.add(armrest);
 
       const doorWood = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.08, 2.04), walnutWoodMat);
       doorWood.position.set(side * 1.002, 0.85, 0.36);
-      this.root.add(doorWood);
+      this.proceduralShell.add(doorWood);
 
       const doorHandle = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.024, 0.11), chromeMat);
       doorHandle.position.set(side * 0.99, 0.85, -0.18);
-      this.root.add(doorHandle);
+      this.proceduralShell.add(doorHandle);
 
       const windowSill = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.022, 2.26), chromeMat);
       windowSill.position.set(side * 1.018, 0.928, 0.36);
-      this.root.add(windowSill);
+      this.proceduralShell.add(windowSill);
 
       const switchGlowMat = new THREE.MeshBasicMaterial({ color: 0x1db954 });
       for (const swZ of [-0.14, 0.88]) {
@@ -999,7 +1147,7 @@ export class CockpitBuilder {
       const grab = new THREE.Mesh(new THREE.CapsuleGeometry(0.014, 0.14, 6, 10), chromeMat);
       grab.rotation.x = Math.PI / 2;
       grab.position.set(side * 0.985, 0.84, 0.92);
-      this.root.add(grab);
+      this.proceduralShell.add(grab);
     }
 
     // Cabrio ince krom & deri ön cam üst kirişi (arkası tamamen açık gökyüzü!)
@@ -1008,27 +1156,31 @@ export class CockpitBuilder {
       new THREE.Vector3(0, 1.528, -0.48),
       new THREE.Vector3(0.955, 1.5, -0.45),
     ]);
-    this.root.add(new THREE.Mesh(new THREE.TubeGeometry(headerCurve, 18, 0.034, 10, false), darkLeatherMat));
+    this.proceduralShell.add(
+      new THREE.Mesh(new THREE.TubeGeometry(headerCurve, 18, 0.034, 10, false), darkLeatherMat),
+    );
 
     const headerChrome = new THREE.CatmullRomCurve3([
       new THREE.Vector3(-0.97, 1.512, -0.47),
       new THREE.Vector3(0, 1.54, -0.5),
       new THREE.Vector3(0.97, 1.512, -0.47),
     ]);
-    this.root.add(new THREE.Mesh(new THREE.TubeGeometry(headerChrome, 18, 0.011, 8, false), chromeMat));
+    this.proceduralShell.add(
+      new THREE.Mesh(new THREE.TubeGeometry(headerChrome, 18, 0.011, 8, false), chromeMat),
+    );
 
     const floor = new THREE.Mesh(new THREE.BoxGeometry(2.08, 0.06, 2.48), headlinerMat);
     floor.position.set(0, 0.34, 0.44);
-    this.root.add(floor);
+    this.proceduralShell.add(floor);
 
     // Cabrio katlanmış tente kılıfı (tonneau cover) + çift krom roadster koruma barları
     const tonneau = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.18, 0.56), saddleLeatherMat);
     tonneau.position.set(0, 0.94, 1.54);
-    this.root.add(tonneau);
+    this.proceduralShell.add(tonneau);
 
     const tonneauChrome = new THREE.Mesh(new THREE.BoxGeometry(2.06, 0.022, 0.032), chromeMat);
     tonneauChrome.position.set(0, 1.03, 1.27);
-    this.root.add(tonneauChrome);
+    this.proceduralShell.add(tonneauChrome);
 
     for (const rx of [-0.56, 0.56]) {
       const rollHoop = new THREE.Mesh(
@@ -1036,7 +1188,7 @@ export class CockpitBuilder {
         chromeMat,
       );
       rollHoop.position.set(rx, 1.12, 1.42);
-      this.root.add(rollHoop);
+      this.proceduralShell.add(rollHoop);
     }
 
     // Panoramik ön cam yağmur katmanı & geniş silecek kolları
@@ -1172,33 +1324,33 @@ export class CockpitBuilder {
       frontSeatsFallback.add(hr);
     }
 
-    // Arka 3 koltuklu geniş deri sıra (x = -0.56, 0, +0.56 — orta konsoldan tamamen ayrı)
+    // Arka 3 koltuklu geniş deri sıra (cockpit_shell.glb yüklenince Blender pahlı koltuğuyla değişir)
     const rearCushion = new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.14, 0.52), ribbedMat);
     rearCushion.position.set(0, 0.58, 1.04);
-    this.root.add(rearCushion);
+    this.proceduralShell.add(rearCushion);
 
     const rearBack = new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.52, 0.12), ribbedMat);
     rearBack.position.set(0, 0.9, 1.28);
     rearBack.rotation.x = -0.14;
-    this.root.add(rearBack);
+    this.proceduralShell.add(rearBack);
 
     for (const divX of [-0.31, 0.31]) {
       const divider = new THREE.Mesh(new THREE.CapsuleGeometry(0.032, 0.42, 6, 10), saddleMat);
       divider.position.set(divX, 0.88, 1.23);
       divider.rotation.x = -0.14;
-      this.root.add(divider);
+      this.proceduralShell.add(divider);
     }
 
     for (const x of [-0.56, 0, 0.56]) {
       for (const px of [-0.05, 0.05]) {
         const post = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.065, 8), chromeMat);
         post.position.set(x + px, 1.175, 1.32);
-        this.root.add(post);
+        this.proceduralShell.add(post);
       }
       const hr = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.1, 6, 12), darkMat);
       hr.rotation.z = Math.PI / 2;
       hr.position.set(x, 1.23, 1.33);
-      this.root.add(hr);
+      this.proceduralShell.add(hr);
     }
   }
 
@@ -1495,6 +1647,30 @@ export class CockpitBuilder {
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
     tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  /**
+   * Mikro-dokulu Nappa deri kabartma (bump) haritası — torpido, kapı ve direksiyonda plastik hissini kırar.
+   */
+  private createLeatherBumpTexture(): THREE.CanvasTexture {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 256;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = '#808080';
+    ctx.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 4200; i++) {
+      const x = (i * 73) % 256;
+      const y = (i * 137 + ((i >> 4) * 19)) % 256;
+      const shade = i % 2 === 0 ? 156 : 102;
+      ctx.fillStyle = `rgb(${shade},${shade},${shade})`;
+      ctx.fillRect(x, y, 2, 2);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(3, 3);
     return tex;
   }
 }

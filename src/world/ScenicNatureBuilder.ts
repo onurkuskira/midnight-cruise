@@ -40,15 +40,15 @@ export class ScenicNatureBuilder {
   private readonly cautionSignMat: THREE.MeshBasicMaterial;
   private readonly lodgeFasciaTex: THREE.CanvasTexture;
 
-  // Paylaşımlı InstancedMesh geometrileri (shared=true -> disposeChunk silmez)
+  // Paylaşımlı InstancedMesh geometrileri (shared=true -> disposeChunk silmez; Blender env_props.glb yüklenince güncellenir)
   private readonly pineTrunkGeo: THREE.CylinderGeometry;
-  private readonly pineConeLowGeo: THREE.BufferGeometry;
-  private readonly pineConeTopGeo: THREE.BufferGeometry;
-  private readonly broadCrownGeo: THREE.BufferGeometry;
+  private pineConeLowGeo: THREE.BufferGeometry;
+  private pineConeTopGeo: THREE.BufferGeometry;
+  private broadCrownGeo: THREE.BufferGeometry;
   private readonly peakGeo: THREE.BufferGeometry;
   private readonly cliffBlockGeo: THREE.DodecahedronGeometry;
   private readonly palmTrunkGeo: THREE.CylinderGeometry;
-  private readonly palmCrownGeo: THREE.BufferGeometry;
+  private palmCrownGeo: THREE.BufferGeometry;
   private readonly fencePostGeo: THREE.CylinderGeometry;
   private readonly unitBoxGeo: THREE.BoxGeometry;
 
@@ -151,6 +151,35 @@ export class ScenicNatureBuilder {
     this.palmCrownGeo = this.markShared(this.createPalmFrondCrownGeometry());
     this.fencePostGeo = this.markShared(new THREE.CylinderGeometry(0.06, 0.075, 1.15, 6));
     this.unitBoxGeo = this.markShared(new THREE.BoxGeometry(1, 1, 1));
+  }
+
+  /**
+   * Blender 5.3.0 env_props.glb içinden çıkarılan gerçek 3B palmiye, çam ve yapraklı ağaç
+   * geometrilerini sıfır ekstra draw call ile mevcut InstancedMesh hattına bağlar.
+   */
+  applyBlenderProps(
+    palmCrownGeo: THREE.BufferGeometry | null,
+    pineTierGeo: THREE.BufferGeometry | null,
+    broadCanopyGeo: THREE.BufferGeometry | null,
+  ): void {
+    if (palmCrownGeo) {
+      this.palmCrownGeo = this.markShared(palmCrownGeo.clone());
+    }
+    if (pineTierGeo) {
+      const low = pineTierGeo.clone();
+      low.translate(0, -3.0, 0);
+      this.pineConeLowGeo = this.markShared(low);
+
+      const top = pineTierGeo.clone();
+      top.translate(0, -3.0, 0);
+      top.scale(0.74, 0.8, 0.74);
+      this.pineConeTopGeo = this.markShared(top);
+    }
+    if (broadCanopyGeo) {
+      const broad = broadCanopyGeo.clone();
+      broad.scale(1.42, 1.42, 1.42);
+      this.broadCrownGeo = this.markShared(broad);
+    }
   }
 
   /**

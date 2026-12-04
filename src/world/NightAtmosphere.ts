@@ -268,7 +268,7 @@ export class NightAtmosphere {
 
     this.envRenderTarget = this.createTwilightEnvironmentMap(renderer);
     this.scene.environment = this.envRenderTarget.texture;
-    this.scene.environmentIntensity = 1.02;
+    this.scene.environmentIntensity = 1.18;
 
     this.scene.fog = new THREE.FogExp2(0x261c42, this.performanceMode ? 0.0031 : 0.0025);
     this.applyAtmosphere();
@@ -557,29 +557,55 @@ export class NightAtmosphere {
     pmrem.compileEquirectangularShader();
 
     const envScene = new THREE.Scene();
-    envScene.background = new THREE.Color(0x281f48);
+    envScene.background = new THREE.Color(0x16142e);
 
-    const sky = new THREE.Mesh(
-      new THREE.PlaneGeometry(44, 44),
-      new THREE.MeshBasicMaterial({ color: 0x6c52a8, side: THREE.DoubleSide }),
+    // 360° Riviera gece gökyüzü ve ufuk yansıma kubbesi (kaput, krom, Ray-Ban ve ıslak asfalt yansımaları — 0 FPS maliyeti!)
+    const domeCanvas = document.createElement('canvas');
+    domeCanvas.width = 256;
+    domeCanvas.height = 128;
+    const dctx = domeCanvas.getContext('2d')!;
+    const dg = dctx.createLinearGradient(0, 0, 0, 128);
+    dg.addColorStop(0.0, '#0a0e2c'); // derin lacivert tepe
+    dg.addColorStop(0.28, '#281f5c'); // gece moru
+    dg.addColorStop(0.46, '#96548a'); // alacakaranlık eflatun ufuk
+    dg.addColorStop(0.51, '#f4a87c'); // sıcak kehribar ufuk parıltısı
+    dg.addColorStop(0.56, '#2e2450'); // ufuk altı
+    dg.addColorStop(0.75, '#13162b'); // deniz/asfalt yansıma tonu
+    dg.addColorStop(1.0, '#090b16');
+    dctx.fillStyle = dg;
+    dctx.fillRect(0, 0, 256, 128);
+    const domeTex = new THREE.CanvasTexture(domeCanvas);
+    domeTex.colorSpace = THREE.SRGBColorSpace;
+
+    const dome = new THREE.Mesh(
+      new THREE.SphereGeometry(26, 24, 16),
+      new THREE.MeshBasicMaterial({ map: domeTex, side: THREE.BackSide }),
     );
-    sky.position.set(0, 14, 0);
-    sky.rotation.x = Math.PI / 2;
-    envScene.add(sky);
+    envScene.add(dome);
 
-    const warmMat = new THREE.MeshBasicMaterial({ color: 0xf7caa2 });
-    const violetMat = new THREE.MeshBasicMaterial({ color: 0xb994f0 });
+    // Üst sokak lambası şeritleri (kaput ve direksiyon kromunda akıcı gece parıltısı oluşturur)
+    const warmMat = new THREE.MeshBasicMaterial({ color: 0xffe2b8 });
+    const amberMat = new THREE.MeshBasicMaterial({ color: 0xffb878 });
+    const violetMat = new THREE.MeshBasicMaterial({ color: 0xc298f8 });
+    const coolMoonMat = new THREE.MeshBasicMaterial({ color: 0xdce8ff });
 
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      const mat = i % 2 === 0 ? violetMat : warmMat;
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.95, 0.2), mat);
-      strip.position.set(Math.cos(a) * 14, 5.2 + (i % 2) * 2.6, Math.sin(a) * 14);
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const mat = i % 3 === 0 ? warmMat : i % 3 === 1 ? amberMat : violetMat;
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.72, 0.2), mat);
+      strip.position.set(Math.cos(a) * 14, 4.2 + (i % 3) * 2.1, Math.sin(a) * 14);
       strip.lookAt(0, 0, 0);
       envScene.add(strip);
     }
 
-    const rt = pmrem.fromScene(envScene, 0.06);
+    // Üst ay / yıldız parlak yakalama ışığı (Ray-Ban G-15 cam ve clearcoat kaput için)
+    const moonCard = new THREE.Mesh(new THREE.CircleGeometry(3.2, 16), coolMoonMat);
+    moonCard.position.set(-6, 16, -10);
+    moonCard.lookAt(0, 0, 0);
+    envScene.add(moonCard);
+
+    const rt = pmrem.fromScene(envScene, 0.045);
+    domeTex.dispose();
     pmrem.dispose();
     return rt;
   }

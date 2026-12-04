@@ -2324,6 +2324,844 @@ def build_driver_hands_glb():
     print(f"[Blender] Exported {out_right}")
 
 
+def build_steering_wheel_gt_glb():
+    """
+    Museum-Grade Classic GT 3-Spoke Wood & Saddle-Leather Steering Wheel (Nardi / 1968 Restomod).
+    Matches CockpitBuilder steeringWheel local space (Three.js XY plane, +Z toward driver):
+      - Rim radius = 0.165 m, tube radius = 0.0185 m (exact grip match for DriverHandsController!)
+      - Blender XZ plane -> Three.js XY plane; Blender -Y -> Three.js +Z (toward driver).
+    """
+    reset_scene()
+
+    wood_mat = make_mat("WheelWalnutMat", (0.34, 0.16, 0.07), roughness=0.22, metallic=0.06)
+    leather_mat = make_mat("WheelLeatherMat", (0.42, 0.22, 0.11), roughness=0.58, metallic=0.04)
+    chrome_mat = make_mat("WheelChromeMat", (0.90, 0.93, 0.97), roughness=0.14, metallic=0.95)
+    dark_mat = make_mat("WheelDarkMat", (0.05, 0.06, 0.08), roughness=0.32, metallic=0.35)
+    gold_mat = make_mat("WheelCrestGold", (0.86, 0.70, 0.32), roughness=0.20, metallic=0.94)
+
+    root = bpy.data.objects.new("SteeringWheelGTRoot", None)
+    bpy.context.collection.objects.link(root)
+
+    # 1. Sculpted 0.165m Outer Rim (smooth walnut wood with slight ergonomic contour)
+    bpy.ops.mesh.primitive_torus_add(
+        major_radius=0.165, minor_radius=0.0185,
+        major_segments=56, minor_segments=18,
+        location=(0, 0, 0), rotation=(math.pi / 2, 0, 0),
+    )
+    rim = bpy.context.active_object
+    rim.name = "WheelRimWood"
+    rim.data.materials.append(wood_mat)
+    rim.parent = root
+    for p in rim.data.polygons:
+        p.use_smooth = True
+
+    # Slim inner brushed-chrome accent inlay ring hugging inside of rim
+    bpy.ops.mesh.primitive_torus_add(
+        major_radius=0.148, minor_radius=0.0032,
+        major_segments=48, minor_segments=10,
+        location=(0, -0.004, 0), rotation=(math.pi / 2, 0, 0),
+    )
+    inlay = bpy.context.active_object
+    inlay.name = "WheelInnerChromeRing"
+    inlay.data.materials.append(chrome_mat)
+    inlay.parent = root
+    for p in inlay.data.polygons:
+        p.use_smooth = True
+
+    # 12 Classic brass/chrome wood-rim rivets spaced around the rim face
+    for i in range(12):
+        ang = (i / 12) * math.tau
+        rx = math.cos(ang) * 0.165
+        rz = math.sin(ang) * 0.165
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=8, ring_count=6, radius=0.0032, location=(rx, -0.0175, rz))
+        riv = bpy.context.active_object
+        riv.name = f"RimRivet_{i}"
+        riv.scale = (1.0, 0.45, 1.0)
+        bpy.ops.object.transform_apply(scale=True)
+        riv.data.materials.append(chrome_mat)
+        riv.parent = root
+
+    # Saddle-leather ergonomic grip wraps at 9:30 and 2:30
+    for side in [-1, 1]:
+        pts = []
+        for k in range(7):
+            a = (-0.36 + (k / 6) * 0.72) if side > 0 else (math.pi - 0.36 + (k / 6) * 0.72)
+            pts.append(((math.cos(a) * 0.165, 0.0, math.sin(a) * 0.165), 0.0205, 0.0205))
+        make_curved_tube(
+            f"WheelLeatherGrip_{side}",
+            pts,
+            leather_mat,
+            root,
+            segments=14,
+            subsurf_levels=1,
+            cap_ends=True,
+        )
+
+    # 2. Recessed Dish Hub + Stitched Leather Horn Pad + Chrome Bezel + GT Crest
+    bpy.ops.mesh.primitive_cylinder_add(
+        vertices=32, radius=0.052, depth=0.036,
+        location=(0, 0.008, 0), rotation=(math.pi / 2, 0, 0),
+    )
+    hub_base = bpy.context.active_object
+    hub_base.name = "WheelHubBase"
+    hub_base.data.materials.append(dark_mat)
+    hub_base.parent = root
+    smooth_bevel(hub_base, width=0.006, segments=2)
+
+    bpy.ops.mesh.primitive_cylinder_add(
+        vertices=32, radius=0.044, depth=0.022,
+        location=(0, -0.014, 0), rotation=(math.pi / 2, 0, 0),
+    )
+    horn_pad = bpy.context.active_object
+    horn_pad.name = "WheelHornPad"
+    horn_pad.data.materials.append(leather_mat)
+    horn_pad.parent = root
+    smooth_bevel(horn_pad, width=0.007, segments=3)
+
+    bpy.ops.mesh.primitive_torus_add(
+        major_radius=0.045, minor_radius=0.0042,
+        major_segments=32, minor_segments=10,
+        location=(0, -0.021, 0), rotation=(math.pi / 2, 0, 0),
+    )
+    hub_ring = bpy.context.active_object
+    hub_ring.name = "WheelHubChromeRing"
+    hub_ring.data.materials.append(chrome_mat)
+    hub_ring.parent = root
+    for p in hub_ring.data.polygons:
+        p.use_smooth = True
+
+    bpy.ops.mesh.primitive_cylinder_add(
+        vertices=24, radius=0.018, depth=0.005,
+        location=(0, -0.025, 0), rotation=(math.pi / 2, 0, 0),
+    )
+    crest_bg = bpy.context.active_object
+    crest_bg.name = "WheelCrestBg"
+    crest_bg.data.materials.append(dark_mat)
+    crest_bg.parent = root
+
+    bpy.ops.mesh.primitive_torus_add(
+        major_radius=0.017, minor_radius=0.0022,
+        major_segments=24, minor_segments=8,
+        location=(0, -0.027, 0), rotation=(math.pi / 2, 0, 0),
+    )
+    crest_ring = bpy.context.active_object
+    crest_ring.name = "WheelCrestGoldRing"
+    crest_ring.data.materials.append(gold_mat)
+    crest_ring.parent = root
+
+    # 3. Three Brushed-Chrome Tapered Spokes (9, 3, and 6 o'clock) with Authentic Recessed Lightening Ports
+    spoke_angles = [math.pi - 0.08, 0.08, -math.pi / 2]
+    for idx, ang in enumerate(spoke_angles):
+        ca = math.cos(ang)
+        sa = math.sin(ang)
+        # Dual outer rails forming a slotted classic motorsport spoke
+        for rail_sign in [-1, 1]:
+            nx = -sa * rail_sign
+            nz = ca * rail_sign
+            pts = [
+                ((ca * 0.044 + nx * 0.015, -0.006, sa * 0.044 + nz * 0.015), 0.0045, 0.0038),
+                ((ca * 0.095 + nx * 0.011,  0.004, sa * 0.095 + nz * 0.011), 0.0040, 0.0034),
+                ((ca * 0.152 + nx * 0.007,  0.001, sa * 0.152 + nz * 0.007), 0.0042, 0.0036),
+            ]
+            make_curved_tube(
+                f"WheelSpokeRail_{idx}_{rail_sign}",
+                pts,
+                chrome_mat,
+                root,
+                segments=8,
+                subsurf_levels=1,
+            )
+        # Cross tie-bars creating classic dual lightening slots
+        for rad in [0.072, 0.118]:
+            bpy.ops.mesh.primitive_cube_add(size=1, location=(ca * rad, 0.002, sa * rad))
+            bar = bpy.context.active_object
+            bar.name = f"WheelSpokeTie_{idx}_{rad}"
+            bar.scale = (0.010, 0.006, 0.024)
+            bar.rotation_euler = (0, -ang, 0)
+            bpy.ops.object.transform_apply(scale=True)
+            bar.data.materials.append(chrome_mat)
+            bar.parent = root
+            smooth_bevel(bar, width=0.0015, segments=2)
+
+    out_path = os.path.join(OUT_DIR, "steering_wheel_gt.glb")
+    bpy.ops.export_scene.gltf(
+        filepath=out_path,
+        export_format="GLB",
+        export_yup=True,
+        export_apply=True,
+        export_materials="EXPORT",
+    )
+    print(f"[Blender] Exported {out_path}")
+
+
+def build_cockpit_shell_glb():
+    """
+    Symmetrical Neo-Classic 1968 GT Cabrio Cockpit Shell + Sculpted Hood & Fenders + Doors + Rear Bench + Tonneau.
+    Designed to wrap around CockpitBuilder's interactive controls (CarPlay, analog gauges, vents, climate, shifter,
+    moving windows, wipers, rearview mirror, front bucket seats) so BOTH LHD and RHD work seamlessly!
+    Coordinate mapping: Three.js (tx, ty, tz) -> Blender (tx, -tz, ty).
+    Named materials calibrated/textured at runtime by CockpitBuilder:
+      - 'BodyPaint'      (tinted with carColorHex + physical clearcoat)
+      - 'DashLeatherMat' (saddle cognac leather + pebbled bump/roughness)
+      - 'DarkLeatherMat' (deep espresso leather)
+      - 'WalnutTrimMat'  (lacquered burl walnut)
+      - 'ChromeTrimMat'  (mirror chrome)
+      - 'PianoTrimMat'   (gloss piano black)
+      - 'CarpetFloorMat' (dark wool carpet)
+    """
+    reset_scene()
+
+    body_mat = make_mat("BodyPaint", (0.09, 0.11, 0.17), roughness=0.18, metallic=0.82)
+    dash_leather = make_mat("DashLeatherMat", (0.46, 0.25, 0.13), roughness=0.58, metallic=0.04)
+    dark_leather = make_mat("DarkLeatherMat", (0.20, 0.11, 0.06), roughness=0.66, metallic=0.04)
+    walnut_mat = make_mat("WalnutTrimMat", (0.36, 0.18, 0.08), roughness=0.26, metallic=0.10)
+    chrome_mat = make_mat("ChromeTrimMat", (0.90, 0.93, 0.97), roughness=0.12, metallic=0.96)
+    piano_mat = make_mat("PianoTrimMat", (0.04, 0.05, 0.07), roughness=0.16, metallic=0.32)
+    carpet_mat = make_mat("CarpetFloorMat", (0.07, 0.06, 0.06), roughness=0.94, metallic=0.0)
+    mirror_glass = make_mat("SideMirrorGlassMat", (0.16, 0.22, 0.30), roughness=0.06, metallic=0.94)
+
+    root = bpy.data.objects.new("CockpitShellRoot", None)
+    bpy.context.collection.objects.link(root)
+
+    # 1. SCULPTED CLASSIC GT HOOD & MUSCULAR FLARED FRONT FENDERS (visible through windshield!)
+    # Three.Z = -0.94..-2.74 -> Blender Y = +0.94..+2.74
+    bm_hood = bmesh.new()
+    hood_sections = [
+        # (y_bl, hw, fender_z, valley_z, dome_z, under_z)
+        (0.92, 1.06, 0.915, 0.895, 0.912, 0.78),
+        (1.30, 1.07, 0.932, 0.898, 0.928, 0.77),
+        (1.75, 1.06, 0.925, 0.880, 0.914, 0.75),
+        (2.18, 1.02, 0.888, 0.840, 0.868, 0.72),
+        (2.54, 0.94, 0.822, 0.780, 0.802, 0.68),
+        (2.74, 0.84, 0.745, 0.715, 0.730, 0.64),
+    ]
+    h_rings = []
+    for (y, hw, fz, vz, dz, uz) in hood_sections:
+        pts = [
+            (-hw, y, uz + 0.05),
+            (-hw * 0.98, y, fz - 0.025),
+            (-hw * 0.84, y, fz),          # left muscular fender ridge
+            (-hw * 0.62, y, vz),          # hood-fender valley crease
+            (-hw * 0.30, y, dz - 0.008),
+            ( 0.00,      y, dz),          # smooth center power bulge
+            ( hw * 0.30, y, dz - 0.008),
+            ( hw * 0.62, y, vz),          # right hood-fender valley crease
+            ( hw * 0.84, y, fz),          # right muscular fender ridge
+            ( hw * 0.98, y, fz - 0.025),
+            ( hw,        y, uz + 0.05),
+            ( 0.00,      y, uz),
+        ]
+        h_rings.append([bm_hood.verts.new(p) for p in pts])
+    hn = len(h_rings[0])
+    for i in range(len(h_rings) - 1):
+        for s in range(hn):
+            sn = (s + 1) % hn
+            bm_hood.faces.new((h_rings[i][s], h_rings[i][sn], h_rings[i + 1][sn], h_rings[i + 1][s]))
+    bm_hood.faces.new(list(reversed(h_rings[0])))
+    bm_hood.faces.new(h_rings[-1])
+    bmesh.ops.recalc_face_normals(bm_hood, faces=bm_hood.faces)
+    hood_obj = create_mesh_obj("SculptedGTHood", bm_hood, body_mat, root)
+    smooth_subsurf(hood_obj, levels=2)
+
+    # Slim chrome center hood spear running smoothly down the power-bulge ridge
+    make_curved_tube(
+        "HoodChromeSpear",
+        [
+            ((0.0, 1.06, 0.922), 0.009, 0.005),
+            ((0.0, 1.50, 0.931), 0.011, 0.006),
+            ((0.0, 2.02, 0.896), 0.010, 0.005),
+            ((0.0, 2.50, 0.814), 0.007, 0.004),
+        ],
+        chrome_mat,
+        root,
+        segments=10,
+        subsurf_levels=1,
+    )
+
+    # Dark recessed windshield cowl vent tray & slatted intake
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0.0, 0.96, 0.905))
+    cowl = bpy.context.active_object
+    cowl.name = "WindshieldCowl"
+    cowl.scale = (2.06, 0.17, 0.048)
+    bpy.ops.object.transform_apply(scale=True)
+    cowl.data.materials.append(piano_mat)
+    cowl.parent = root
+    smooth_bevel(cowl, width=0.012, segments=2)
+
+    # Aerodynamic chrome-stalk bullet exterior mirrors (exact Three.js location X=±1.21, Z=-0.61 -> Y=+0.61, Z=1.00)
+    for side in [-1, 1]:
+        make_curved_tube(
+            f"ExtMirrorStalk_{side}",
+            [
+                ((side * 1.04, 0.62, 0.935), 0.015, 0.012),
+                ((side * 1.12, 0.62, 0.975), 0.013, 0.011),
+                ((side * 1.19, 0.61, 0.998), 0.015, 0.013),
+            ],
+            chrome_mat,
+            root,
+            segments=10,
+            subsurf_levels=1,
+        )
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=18, ring_count=12, radius=1.0, location=(side * 1.21, 0.62, 1.00))
+        mcap = bpy.context.active_object
+        mcap.name = f"ExtMirrorHousing_{side}"
+        mcap.scale = (0.108, 0.072, 0.056)
+        mcap.rotation_euler = (0, 0, side * 0.16)
+        bpy.ops.object.transform_apply(scale=True)
+        mcap.data.materials.append(body_mat)
+        mcap.parent = root
+        smooth_subsurf(mcap, levels=1)
+
+        bpy.ops.mesh.primitive_cylinder_add(
+            vertices=18, radius=0.062, depth=0.008,
+            location=(side * 1.21, 0.556, 1.00), rotation=(math.pi / 2, 0, side * 0.16),
+        )
+        mglass = bpy.context.active_object
+        mglass.name = f"ExtMirrorGlass_{side}"
+        mglass.scale = (1.35, 1.0, 0.72)
+        bpy.ops.object.transform_apply(scale=True)
+        mglass.data.materials.append(mirror_glass)
+        mglass.parent = root
+
+    # 2. SCULPTED WRAP-AROUND SADDLE-LEATHER DASHBOARD + BURL WALNUT FASCIA + CHROME PIPING
+    # Spans X = -1.03..+1.03, Blender Y = 0.36..0.93 (Three.Z = -0.36..-0.93), Z = 0.62..0.975
+    bm_dash = bmesh.new()
+    dash_xs = [-1.04, -0.96, -0.60, 0.0, 0.60, 0.96, 1.04]
+    d_rings = []
+    for x in dash_xs:
+        edge_drop = 0.016 * ((abs(x) / 1.04) ** 3)
+        curve_y = 0.022 * ((abs(x) / 1.04) ** 2)  # gentle wrap-around curve hugging the doors!
+        pts = [
+            (x, 0.92,           0.910 - edge_drop),
+            (x, 0.66,           0.980 - edge_drop),  # sculpted upper dash brow
+            (x, 0.45 - curve_y, 0.968 - edge_drop),  # soft leather roll edge
+            (x, 0.37 - curve_y, 0.930 - edge_drop),
+            (x, 0.38 - curve_y, 0.768),
+            (x, 0.45 - curve_y, 0.655),
+            (x, 0.62,           0.618),
+            (x, 0.92,           0.622),
+        ]
+        d_rings.append([bm_dash.verts.new(p) for p in pts])
+    dn = len(d_rings[0])
+    for i in range(len(d_rings) - 1):
+        for s in range(dn):
+            sn = (s + 1) % dn
+            bm_dash.faces.new((d_rings[i][s], d_rings[i][sn], d_rings[i + 1][sn], d_rings[i + 1][s]))
+    bm_dash.faces.new(list(reversed(d_rings[0])))
+    bm_dash.faces.new(d_rings[-1])
+    bmesh.ops.recalc_face_normals(bm_dash, faces=bm_dash.faces)
+    dash_obj = create_mesh_obj("SculptedDashboard", bm_dash, dash_leather, root)
+    smooth_subsurf(dash_obj, levels=2)
+
+    # Dark lower knee-bolster underdash
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0.0, 0.68, 0.635))
+    udash = bpy.context.active_object
+    udash.name = "UnderDashBolster"
+    udash.scale = (2.02, 0.44, 0.17)
+    bpy.ops.object.transform_apply(scale=True)
+    udash.data.materials.append(dark_leather)
+    udash.parent = root
+    smooth_bevel(udash, width=0.025, segments=2)
+
+    # Curved Burl Walnut Fascia Panel + Upper/Lower Chrome Piping
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0.0, 0.378, 0.855))
+    wood_strip = bpy.context.active_object
+    wood_strip.name = "DashWalnutFascia"
+    wood_strip.scale = (1.98, 0.036, 0.142)
+    wood_strip.rotation_euler = (0.09, 0, 0)
+    bpy.ops.object.transform_apply(scale=True)
+    wood_strip.data.materials.append(walnut_mat)
+    wood_strip.parent = root
+    smooth_bevel(wood_strip, width=0.008, segments=3)
+
+    for z_trim, y_trim, tname in [(0.929, 0.368, "DashChromeTop"), (0.782, 0.382, "DashChromeBot")]:
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(0.0, y_trim, z_trim))
+        tr = bpy.context.active_object
+        tr.name = tname
+        tr.scale = (2.00, 0.022, 0.011)
+        bpy.ops.object.transform_apply(scale=True)
+        tr.data.materials.append(chrome_mat)
+        tr.parent = root
+        smooth_bevel(tr, width=0.003, segments=2)
+
+    # 3. SCULPTED WATERFALL CENTER TUNNEL + WALNUT DECK + STITCHED LEATHER ARMREST
+    # Three.Z = -0.39..+0.54 -> Blender Y = +0.39..-0.54
+    bm_tun = bmesh.new()
+    tun_ys = [0.40, 0.30, 0.18, -0.15, -0.54]
+    t_rings = []
+    for idx, y in enumerate(tun_ys):
+        top_z = 0.675 if idx == 0 else (0.610 if idx == 1 else 0.592)
+        hw = 0.152 if idx > 1 else 0.162
+        pts = [
+            (-hw * 1.06, y, 0.34),
+            (-hw,        y, top_z - 0.03),
+            (-hw * 0.82, y, top_z),
+            ( hw * 0.82, y, top_z),
+            ( hw,        y, top_z - 0.03),
+            ( hw * 1.06, y, 0.34),
+        ]
+        t_rings.append([bm_tun.verts.new(p) for p in pts])
+    tn = len(t_rings[0])
+    for i in range(len(t_rings) - 1):
+        for s in range(tn):
+            sn = (s + 1) % tn
+            bm_tun.faces.new((t_rings[i][s], t_rings[i][sn], t_rings[i + 1][sn], t_rings[i + 1][s]))
+    bm_tun.faces.new(list(reversed(t_rings[0])))
+    bm_tun.faces.new(t_rings[-1])
+    bmesh.ops.recalc_face_normals(bm_tun, faces=bm_tun.faces)
+    tun_obj = create_mesh_obj("CenterWaterfallTunnel", bm_tun, dash_leather, root)
+    smooth_subsurf(tun_obj, levels=1)
+
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0.0, -0.09, 0.602))
+    wdeck = bpy.context.active_object
+    wdeck.name = "CenterWalnutDeck"
+    wdeck.scale = (0.265, 0.78, 0.016)
+    bpy.ops.object.transform_apply(scale=True)
+    wdeck.data.materials.append(walnut_mat)
+    wdeck.parent = root
+    smooth_bevel(wdeck, width=0.005, segments=2)
+
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0.0, -0.34, 0.665))
+    armbox = bpy.context.active_object
+    armbox.name = "CenterArmrestBox"
+    armbox.scale = (0.265, 0.35, 0.118)
+    bpy.ops.object.transform_apply(scale=True)
+    armbox.data.materials.append(dash_leather)
+    armbox.parent = root
+    smooth_bevel(armbox, width=0.022, segments=3)
+
+    # 4. SCULPTED CABRIO DOOR PANELS, LEATHER ARMRESTS, WALNUT SPEARS, CHROME HANDLES & A-PILLARS
+    for side, tag in [(-1, "L"), (1, "R")]:
+        # Sculpted door inner card (Three.Z = -0.80..+1.52 -> Blender Y = +0.80..-1.52)
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(side * 1.055, -0.36, 0.635))
+        dp = bpy.context.active_object
+        dp.name = f"DoorCard_{tag}"
+        dp.scale = (0.09, 2.34, 0.59)
+        bpy.ops.object.transform_apply(scale=True)
+        dp.data.materials.append(dash_leather)
+        dp.parent = root
+        smooth_bevel(dp, width=0.020, segments=2)
+
+        # Dark leather upper door shoulder cap + chrome window sill
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(side * 1.032, -0.36, 0.922))
+        sill_pad = bpy.context.active_object
+        sill_pad.name = f"DoorTopRoll_{tag}"
+        sill_pad.scale = (0.075, 2.28, 0.042)
+        bpy.ops.object.transform_apply(scale=True)
+        sill_pad.data.materials.append(dark_leather)
+        sill_pad.parent = root
+        smooth_bevel(sill_pad, width=0.014, segments=3)
+
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(side * 1.015, -0.36, 0.942))
+        sill_chr = bpy.context.active_object
+        sill_chr.name = f"DoorChromeSill_{tag}"
+        sill_chr.scale = (0.024, 2.26, 0.014)
+        bpy.ops.object.transform_apply(scale=True)
+        sill_chr.data.materials.append(chrome_mat)
+        sill_chr.parent = root
+        smooth_bevel(sill_chr, width=0.004, segments=2)
+
+        # Walnut wood spear inlay along door
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(side * 1.005, -0.36, 0.848))
+        dwood = bpy.context.active_object
+        dwood.name = f"DoorWalnutSpear_{tag}"
+        dwood.scale = (0.022, 2.06, 0.078)
+        bpy.ops.object.transform_apply(scale=True)
+        dwood.data.materials.append(walnut_mat)
+        dwood.parent = root
+        smooth_bevel(dwood, width=0.006, segments=2)
+
+        # Sculpted ergonomic door armrest pad + rear passenger grab bar
+        make_curved_tube(
+            f"DoorArmrest_{tag}",
+            [
+                ((side * 0.992,  0.34, 0.742), 0.036, 0.030),
+                ((side * 0.988,  0.02, 0.742), 0.042, 0.034),
+                ((side * 0.994, -0.34, 0.742), 0.036, 0.030),
+            ],
+            dark_leather,
+            root,
+            segments=12,
+            subsurf_levels=1,
+        )
+
+        # Classic chrome door pull handle + escutcheon bezel
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(side * 0.992, 0.18, 0.85))
+        dh = bpy.context.active_object
+        dh.name = f"DoorChromeHandle_{tag}"
+        dh.scale = (0.024, 0.115, 0.024)
+        bpy.ops.object.transform_apply(scale=True)
+        dh.data.materials.append(chrome_mat)
+        dh.parent = root
+        smooth_bevel(dh, width=0.006, segments=2)
+
+        # Round brushed-chrome hi-fi door speaker grille in lower front door
+        bpy.ops.mesh.primitive_cylinder_add(
+            vertices=22, radius=0.088, depth=0.016,
+            location=(side * 1.008, 0.36, 0.51), rotation=(0, math.pi / 2, 0),
+        )
+        spk = bpy.context.active_object
+        spk.name = f"DoorSpeaker_{tag}"
+        spk.data.materials.append(piano_mat)
+        spk.parent = root
+
+        bpy.ops.mesh.primitive_torus_add(
+            major_radius=0.089, minor_radius=0.006,
+            major_segments=24, minor_segments=8,
+            location=(side * 1.000, 0.36, 0.51), rotation=(0, math.pi / 2, 0),
+        )
+        spk_r = bpy.context.active_object
+        spk_r.name = f"DoorSpeakerRing_{tag}"
+        spk_r.data.materials.append(chrome_mat)
+        spk_r.parent = root
+
+        # Rear passenger chrome grab handle (Three.Z = +0.92 -> Blender Y = -0.92)
+        make_curved_tube(
+            f"RearGrabHandle_{tag}",
+            [
+                ((side * 1.00, -0.84, 0.84), 0.012, 0.012),
+                ((side * 0.97, -0.87, 0.84), 0.013, 0.013),
+                ((side * 0.97, -0.97, 0.84), 0.013, 0.013),
+                ((side * 1.00, -1.00, 0.84), 0.012, 0.012),
+            ],
+            chrome_mat,
+            root,
+            segments=10,
+            subsurf_levels=1,
+        )
+
+        # Swept-back sculpted A-pillars (dark leather inner + gleaming outer chrome trim)
+        make_curved_tube(
+            f"WindshieldAPillar_{tag}",
+            [
+                ((side * 1.040, 0.84, 0.92), 0.034, 0.036),
+                ((side * 0.995, 0.66, 1.24), 0.030, 0.032),
+                ((side * 0.945, 0.45, 1.50), 0.028, 0.030),
+            ],
+            dark_leather,
+            root,
+            segments=12,
+            subsurf_levels=1,
+        )
+        make_curved_tube(
+            f"WindshieldChromePillar_{tag}",
+            [
+                ((side * 1.064, 0.86, 0.92),  0.012, 0.012),
+                ((side * 1.018, 0.68, 1.24),  0.011, 0.011),
+                ((side * 0.968, 0.47, 1.508), 0.011, 0.011),
+            ],
+            chrome_mat,
+            root,
+            segments=10,
+            subsurf_levels=1,
+        )
+
+        # Sleek folded leather sun visors tucked neatly beneath header
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(side * 0.48, 0.485, 1.485))
+        vis = bpy.context.active_object
+        vis.name = f"SunVisor_{tag}"
+        vis.scale = (0.36, 0.09, 0.020)
+        vis.rotation_euler = (0.28, 0, 0)
+        bpy.ops.object.transform_apply(scale=True)
+        vis.data.materials.append(dark_leather)
+        vis.parent = root
+        smooth_bevel(vis, width=0.008, segments=2)
+
+    # Graceful curved Cabrio Windshield Top Header (leather + chrome crest)
+    make_curved_tube(
+        "WindshieldHeaderLeather",
+        [
+            ((-0.955, 0.45, 1.500), 0.030, 0.032),
+            ((-0.480, 0.47, 1.522), 0.030, 0.032),
+            (( 0.000, 0.48, 1.530), 0.030, 0.032),
+            (( 0.480, 0.47, 1.522), 0.030, 0.032),
+            (( 0.955, 0.45, 1.500), 0.030, 0.032),
+        ],
+        dark_leather,
+        root,
+        segments=12,
+        subsurf_levels=1,
+    )
+    make_curved_tube(
+        "WindshieldHeaderChrome",
+        [
+            ((-0.970, 0.47, 1.512), 0.011, 0.011),
+            (( 0.000, 0.50, 1.542), 0.011, 0.011),
+            (( 0.970, 0.47, 1.512), 0.011, 0.011),
+        ],
+        chrome_mat,
+        root,
+        segments=10,
+        subsurf_levels=1,
+    )
+
+    # 5. SCULPTED REAR 3-SEAT BENCH + SPEEDSTER TONNEAU BOOT + BRUSHED CHROME ROLL HOOPS + CARPET FLOOR
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0.0, -0.44, 0.34))
+    floor = bpy.context.active_object
+    floor.name = "CabinCarpetFloor"
+    floor.scale = (2.06, 2.48, 0.06)
+    bpy.ops.object.transform_apply(scale=True)
+    floor.data.materials.append(carpet_mat)
+    floor.parent = root
+
+    # Contoured Rear Leather Cushion (Three.Z = +1.04 -> Blender Y = -1.04)
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0.0, -1.04, 0.58))
+    rcush = bpy.context.active_object
+    rcush.name = "RearBenchCushion"
+    rcush.scale = (1.88, 0.54, 0.145)
+    bpy.ops.object.transform_apply(scale=True)
+    rcush.data.materials.append(dash_leather)
+    rcush.parent = root
+    smooth_bevel(rcush, width=0.038, segments=4)
+
+    # Contoured Reclined Rear Backrest + Vertical Bolster Dividers (Three.Z = +1.28 -> Blender Y = -1.28)
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0.0, -1.28, 0.90))
+    rback = bpy.context.active_object
+    rback.name = "RearBenchBackrest"
+    rback.scale = (1.88, 0.125, 0.52)
+    rback.rotation_euler = (-0.14, 0, 0)
+    bpy.ops.object.transform_apply(scale=True)
+    rback.data.materials.append(dash_leather)
+    rback.parent = root
+    smooth_bevel(rback, width=0.032, segments=4)
+
+    for div_x in [-0.31, 0.31]:
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(div_x, -1.22, 0.88))
+        div = bpy.context.active_object
+        div.name = f"RearBenchDivider_{div_x}"
+        div.scale = (0.065, 0.08, 0.44)
+        div.rotation_euler = (-0.14, 0, 0)
+        bpy.ops.object.transform_apply(scale=True)
+        div.data.materials.append(dark_leather)
+        div.parent = root
+        smooth_bevel(div, width=0.022, segments=3)
+
+    # 3 Rear Sculpted Headrests + Twin Chrome Posts
+    for hx in [-0.56, 0.0, 0.56]:
+        for px in [-0.05, 0.05]:
+            bpy.ops.mesh.primitive_cylinder_add(
+                vertices=12, radius=0.0065, depth=0.075, location=(hx + px, -1.32, 1.175)
+            )
+            post = bpy.context.active_object
+            post.name = f"RearHRPost_{hx}_{px}"
+            post.data.materials.append(chrome_mat)
+            post.parent = root
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(hx, -1.33, 1.23))
+        rhr = bpy.context.active_object
+        rhr.name = f"RearHeadrest_{hx}"
+        rhr.scale = (0.20, 0.095, 0.115)
+        bpy.ops.object.transform_apply(scale=True)
+        rhr.data.materials.append(dark_leather)
+        rhr.parent = root
+        smooth_bevel(rhr, width=0.030, segments=4)
+
+    # Sculpted Cabrio Folded-Top Tonneau Boot + Chrome Trim + Twin Roadster Roll Hoops
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0.0, -1.56, 0.94))
+    ton = bpy.context.active_object
+    ton.name = "CabrioTonneauBoot"
+    ton.scale = (2.06, 0.58, 0.185)
+    bpy.ops.object.transform_apply(scale=True)
+    ton.data.materials.append(dash_leather)
+    ton.parent = root
+    smooth_bevel(ton, width=0.045, segments=4)
+
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0.0, -1.27, 1.03))
+    tchr = bpy.context.active_object
+    tchr.name = "CabrioTonneauChrome"
+    tchr.scale = (2.06, 0.032, 0.022)
+    bpy.ops.object.transform_apply(scale=True)
+    tchr.data.materials.append(chrome_mat)
+    tchr.parent = root
+    smooth_bevel(tchr, width=0.006, segments=2)
+
+    for rx in [-0.56, 0.56]:
+        bpy.ops.mesh.primitive_torus_add(
+            major_radius=0.178, minor_radius=0.022,
+            major_segments=28, minor_segments=10,
+            location=(rx, -1.42, 1.09), rotation=(math.pi / 2, 0, 0),
+        )
+        hoop = bpy.context.active_object
+        hoop.name = f"CabrioRollHoop_{rx}"
+        hoop.data.materials.append(chrome_mat)
+        hoop.parent = root
+        for p in hoop.data.polygons:
+            p.use_smooth = True
+
+    out_path = os.path.join(OUT_DIR, "cockpit_shell.glb")
+    bpy.ops.export_scene.gltf(
+        filepath=out_path,
+        export_format="GLB",
+        export_yup=True,
+        export_apply=True,
+        export_materials="EXPORT",
+    )
+    print(f"[Blender] Exported {out_path}")
+
+
+def build_env_props_glb():
+    """
+    Lightweight, Stylized Low-Poly Night Environment Prop Kit for InstancedMesh rendering (0 extra draw calls!):
+      - LampPostSculpted   : Fluted base + tapered pole + curved swan-neck arm + sleek cobra-head luminaire (arm -> +X)
+      - LampLensSculpted   : Warm-amber curved LED lens sitting flush beneath cobra-head at (+2.02, 0, 7.50)
+      - PalmCrownSculpted  : 12 gracefully arched 3D Mediterranean palm fronds (origin at trunk top)
+      - PineTierSculpted   : 4-tier organic alpine conifer branch whorls (origin at crown bottom)
+      - BoulevardCanopy    : Sculpted multi-lobe organic boulevard tree canopy
+    """
+    reset_scene()
+
+    metal_mat = make_mat("PropMetalMat", (0.14, 0.17, 0.22), roughness=0.36, metallic=0.68)
+    bulb_mat = make_mat("PropBulbMat", (1.0, 0.91, 0.76), roughness=0.12, emission=(1.0, 0.88, 0.68), emission_strength=2.0)
+    foliage_mat = make_mat("PropFoliageMat", (0.10, 0.19, 0.18), roughness=0.92, metallic=0.0)
+
+    # 1. LampPostSculpted (Single joined mesh: fluted pedestal -> tapered pole -> curved swan neck -> cobra-head!)
+    lamp_parts = []
+    # Fluted decorative base pedestal
+    bm_base = bmesh.new()
+    bmesh.ops.create_cone(
+        bm_base, cap_ends=True, cap_tris=False, segments=8,
+        radius1=0.21, radius2=0.14, depth=0.95,
+    )
+    bmesh.ops.translate(bm_base, verts=bm_base.verts, vec=(0, 0, 0.475))
+    lamp_parts.append(create_mesh_obj("LP_Base", bm_base, metal_mat))
+
+    # Tapered pole + graceful curved swan-neck sweeping toward +X (0..2.05m)
+    neck_pts = [
+        ((0.00, 0.0, 0.88), 0.115, 0.115),
+        ((0.00, 0.0, 3.60), 0.090, 0.090),
+        ((0.02, 0.0, 6.20), 0.072, 0.072),
+        ((0.18, 0.0, 7.05), 0.062, 0.062),
+        ((0.55, 0.0, 7.52), 0.055, 0.055),
+        ((1.15, 0.0, 7.72), 0.050, 0.050),
+        ((1.72, 0.0, 7.66), 0.048, 0.048),
+    ]
+    lamp_parts.append(make_curved_tube("LP_Neck", neck_pts, metal_mat, None, segments=8, subsurf_levels=0))
+
+    # Aerodynamic cobra-head luminaire hood at (+2.02, 0, 7.58)
+    bm_head = bmesh.new()
+    bmesh.ops.create_icosphere(bm_head, subdivisions=2, radius=1.0)
+    for v in bm_head.verts:
+        v.co.x = v.co.x * 0.42 + 2.02
+        v.co.y = v.co.y * 0.22
+        v.co.z = (v.co.z * 0.10 if v.co.z > 0 else v.co.z * 0.04) + 7.61
+    lamp_parts.append(create_mesh_obj("LP_Head", bm_head, metal_mat))
+
+    bpy.ops.object.select_all(action='DESELECT')
+    for obj in lamp_parts:
+        obj.select_set(True)
+    bpy.context.view_layer.objects.active = lamp_parts[0]
+    bpy.ops.object.join()
+    lamp_post = bpy.context.active_object
+    lamp_post.name = "LampPostSculpted"
+    for p in lamp_post.data.polygons:
+        p.use_smooth = True
+
+    # 2. LampLensSculpted (Warm glowing lens nestled beneath cobra-head)
+    bm_lens = bmesh.new()
+    bmesh.ops.create_icosphere(bm_lens, subdivisions=1, radius=1.0)
+    for v in bm_lens.verts:
+        v.co.x = v.co.x * 0.30 + 2.04
+        v.co.y = v.co.y * 0.14
+        v.co.z = v.co.z * 0.045 + 7.54
+    lens_obj = create_mesh_obj("LampLensSculpted", bm_lens, bulb_mat)
+    for p in lens_obj.data.polygons:
+        p.use_smooth = True
+
+    # 3. PalmCrownSculpted (12 sculpted 3D gracefully drooping arched palm fronds!)
+    bm_palm = bmesh.new()
+    frond_count = 12
+    for f_i in range(frond_count):
+        az = (f_i / frond_count) * math.tau + (0.14 if f_i % 2 else 0.0)
+        ca = math.cos(az)
+        sa = math.sin(az)
+        # Side perpendicular vector
+        sx = -sa
+        sy = ca
+        tier_lift = 0.55 if f_i % 2 == 0 else 0.18
+        length = 3.15 if f_i % 2 == 0 else 3.45
+        segs_f = 6
+        prev_row = None
+        for k in range(segs_f + 1):
+            t = k / segs_f
+            r = t * length
+            # Arch upward then droop gracefully downward
+            z = math.sin(t * math.pi * 0.78) * (0.95 + tier_lift) - (t ** 2.1) * 1.45
+            # Leaf width peaks around t=0.45 and tapers cleanly to a sharp tip
+            w = math.sin(t * math.pi) * 0.42 + (1.0 - t) * 0.06
+            droop_v = w * 0.38  # V-shaped frond fold for authentic 3D silhouette!
+            p_mid = Vector((ca * r, sa * r, z))
+            p_l = Vector((ca * r + sx * w, sa * r + sy * w, z - droop_v))
+            p_r = Vector((ca * r - sx * w, sa * r - sy * w, z - droop_v))
+            v_l = bm_palm.verts.new(p_l)
+            v_m = bm_palm.verts.new(p_mid)
+            v_r = bm_palm.verts.new(p_r)
+            if prev_row is not None:
+                bm_palm.faces.new((prev_row[0], prev_row[1], v_m, v_l))
+                bm_palm.faces.new((prev_row[1], prev_row[2], v_r, v_m))
+            prev_row = (v_l, v_m, v_r)
+    bmesh.ops.recalc_face_normals(bm_palm, faces=bm_palm.faces)
+    palm_obj = create_mesh_obj("PalmCrownSculpted", bm_palm, foliage_mat)
+    for p in palm_obj.data.polygons:
+        p.use_smooth = True
+
+    # 4. PineTierSculpted (4 irregular sculpted alpine conifer whorls)
+    bm_pine = bmesh.new()
+    whorls = [
+        (0.0, 2.35, 2.55, 9, 0.0),
+        (1.4, 1.95, 2.45, 9, 0.35),
+        (2.7, 1.48, 2.25, 8, 0.72),
+        (3.9, 0.95, 2.10, 7, 0.25),
+    ]
+    for (z0, rad, h, segs_p, phase) in whorls:
+        base_ring = []
+        for s in range(segs_p):
+            a = (s / segs_p) * math.tau + phase
+            jitter = 0.84 + 0.30 * math.sin(s * 2.7 + z0 * 1.9)
+            r_s = rad * jitter
+            z_drop = -0.22 * (jitter - 0.84)
+            base_ring.append(bm_pine.verts.new((math.cos(a) * r_s, math.sin(a) * r_s, z0 + z_drop)))
+        tip = bm_pine.verts.new((0.0, 0.0, z0 + h))
+        center_bot = bm_pine.verts.new((0.0, 0.0, z0 + 0.15))
+        for s in range(segs_p):
+            sn = (s + 1) % segs_p
+            bm_pine.faces.new((base_ring[s], base_ring[sn], tip))
+            bm_pine.faces.new((base_ring[sn], base_ring[s], center_bot))
+    bmesh.ops.recalc_face_normals(bm_pine, faces=bm_pine.faces)
+    pine_obj = create_mesh_obj("PineTierSculpted", bm_pine, foliage_mat)
+    for p in pine_obj.data.polygons:
+        p.use_smooth = False  # crisp faceted stylized alpine pine silhouette!
+
+    # 5. BoulevardCanopySculpted (multi-lobe sculpted Mediterranean night tree crown)
+    bm_can = bmesh.new()
+    lobes = [
+        ( 0.00,  0.00,  0.35, 1.38, 1.38, 1.25),
+        ( 0.78,  0.42, -0.10, 0.96, 0.96, 0.88),
+        (-0.82,  0.34, -0.05, 0.98, 0.92, 0.86),
+        ( 0.24, -0.84, -0.14, 0.94, 0.94, 0.82),
+        (-0.46, -0.68,  0.18, 0.86, 0.88, 0.82),
+        ( 0.12,  0.18,  0.96, 0.92, 0.92, 0.80),
+    ]
+    for (lx, ly, lz, sx, sy, sz) in lobes:
+        res = bmesh.ops.create_icosphere(bm_can, subdivisions=1, radius=1.0)
+        for v in res["verts"]:
+            v.co.x = v.co.x * sx + lx
+            v.co.y = v.co.y * sy + ly
+            v.co.z = v.co.z * sz + lz
+    bmesh.ops.recalc_face_normals(bm_can, faces=bm_can.faces)
+    can_obj = create_mesh_obj("BoulevardCanopySculpted", bm_can, foliage_mat)
+    for p in can_obj.data.polygons:
+        p.use_smooth = True
+
+    out_path = os.path.join(OUT_DIR, "env_props.glb")
+    bpy.ops.export_scene.gltf(
+        filepath=out_path,
+        export_format="GLB",
+        export_yup=True,
+        export_apply=True,
+        export_materials="EXPORT",
+    )
+    print(f"[Blender] Exported {out_path}")
+
+
 if __name__ == "__main__":
     build_rayban_aviator_glb()
     build_character_seated_glb()
@@ -2331,5 +3169,8 @@ if __name__ == "__main__":
     build_cabrio_bucket_seat_glb()
     build_all_traffic_cars_glb()
     build_driver_hands_glb()
+    build_steering_wheel_gt_glb()
+    build_cockpit_shell_glb()
+    build_env_props_glb()
     with open(os.path.join(PROJECT_ROOT, "scripts", "blender_build.log"), "w", encoding="utf-8") as f:
         f.write("OK\n")

@@ -63,13 +63,19 @@ export class CockpitLighting {
           (mat as THREE.MeshStandardMaterial).fog = false;
         }
 
-        if (mat instanceof THREE.MeshStandardMaterial) {
-          if (mat.metalness > 0.75) {
-            mat.envMapIntensity = 0.85;
+        if (mat instanceof THREE.MeshPhysicalMaterial) {
+          // Clearcoat kaput & vernikli ceviz ahşap PMREM yansımalarını tam korusun
+          mat.envMapIntensity = Math.max(mat.envMapIntensity, mat.clearcoat > 0.5 ? 1.35 : 0.95);
+          mat.needsUpdate = true;
+        } else if (mat instanceof THREE.MeshStandardMaterial) {
+          if (mat.metalness >= 0.9) {
+            mat.envMapIntensity = 1.35;
+          } else if (mat.metalness > 0.72) {
+            mat.envMapIntensity = 0.95;
           } else if (mat.roughness < 0.4) {
-            mat.envMapIntensity = 0.55;
+            mat.envMapIntensity = 0.62;
           } else {
-            mat.envMapIntensity = 0.42;
+            mat.envMapIntensity = 0.46;
           }
           mat.needsUpdate = true;
         }
