@@ -9,3 +9,5 @@ services:
         value: 0.0.0.0
       - key: PORT
         value: 5173
+      - key: SPOTIFY_CLIENT_ID
+        sync: false
